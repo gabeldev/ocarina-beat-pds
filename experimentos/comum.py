@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -69,7 +70,9 @@ def sessoes_gravadas():
         if not wav.exists():
             continue
         fs, x = ler_wav(wav)
-        out.append(Sessao(d["id"], d["tipo"], d.get("alvo") or None, fs, x, d.get("executante", ""),
+        # tocada em outro tom: o reconhecimento é por altura absoluta, então não há referência válida
+        tipo = "transposta" if d.get("tonalidade") else d["tipo"]
+        out.append(Sessao(d["id"], tipo, d.get("alvo") or None, fs, x, d.get("executante", ""),
                           d.get("condicao", ""), d.get("obs", ""), d))
     return out
 
@@ -120,10 +123,11 @@ class Execucao:
     ms_bloco: list
 
 
-def processar(x, fs, rep, modo="livre", alvo=None, bloco=BLOCO, **kw):
+def processar(x, fs, rep, modo="livre", alvo=None, bloco=BLOCO, exigir_ritmo=None, **kw):
     """Roda o pipeline do jogo bloco a bloco, como ao vivo. `kw` vai para o Processador."""
     p = Processador(fs, **kw)
-    j = Jogo(rep, modo, alvo) if rep else None
+    jkw = {} if exigir_ritmo is None else {"exigir_ritmo": exigir_ritmo}
+    j = Jogo(rep, modo, alvo, **jkw) if rep else None
     ev, aparicoes, ms_bloco = [], [], []
     t0 = time.perf_counter()
     for i in range(0, len(x), bloco):
@@ -136,6 +140,8 @@ def processar(x, fs, rep, modo="livre", alvo=None, bloco=BLOCO, **kw):
             ev += j.atualizar(notas, p.tempo)
         ms_bloco.append((time.perf_counter() - tb) * 1000)
     notas = p.finalizar()
+    while len(aparicoes) < len(notas):  # nota curta que só fechou no fim do sinal
+        aparicoes.append(p.tempo)
     if j:
         ev += j.atualizar(notas, p.tempo)
     custo = (time.perf_counter() - t0) * 1000 / max(len(x) / fs, 1e-9)
@@ -216,6 +222,68 @@ def alinhar(detectadas, esperadas):
     return Alinhamento(pares[::-1], sorted(ins), sorted(omi), j_fim)
 
 
+def alinhar_recomeco(detectadas, base, custo_recomeco=1):
+    """Alinhamento em que quem toca pode recomeçar a canção: depois de qualquer nota da partitura `base`
+    a referência pode voltar ao início, pagando `custo_recomeco` (o mesmo de um erro).
+
+    Modela o ensaio real (errou, volta do começo), que o alinhamento com a partitura repetida conta
+    como trocas. Devolve um Counter com acertos, trocas, insercoes, omissoes e recomecos.
+    Parar no meio da canção não conta omissão, como em `alinhar`."""
+    n, L = len(detectadas), len(base)
+    inf = float("inf")
+    D = np.full((n + 1, L + 1), inf)
+    D[0, 0] = 0.0
+    volta = {}
+    for i in range(n + 1):
+        for j in range(1, L + 1):  # recomeço: volta ao início sem consumir nota
+            if D[i, j] + custo_recomeco < D[i, 0]:
+                D[i, 0] = D[i, j] + custo_recomeco
+                volta[(i, 0)] = ("recomecos", i, j)
+        for j in range(1, L + 1):  # omissão: avança na partitura sem consumir nota
+            if D[i, j - 1] + 1 < D[i, j]:
+                D[i, j] = D[i, j - 1] + 1
+                volta[(i, j)] = ("omissoes", i, j - 1)
+        if i == n:
+            break
+        for j in range(L + 1):
+            if D[i, j] == inf:
+                continue
+            if j < L:
+                ok = bate(detectadas[i], base[j])
+                if D[i, j] + (0 if ok else 1) < D[i + 1, j + 1]:
+                    D[i + 1, j + 1] = D[i, j] + (0 if ok else 1)
+                    volta[(i + 1, j + 1)] = ("acertos" if ok else "trocas", i, j)
+            if D[i, j] + 1 < D[i + 1, j]:
+                D[i + 1, j] = D[i, j] + 1
+                volta[(i + 1, j)] = ("insercoes", i, j)
+    cont = Counter(acertos=0, trocas=0, insercoes=0, omissoes=0, recomecos=0)
+    i, j = n, int(np.argmin(D[n]))
+    while (i, j) in volta:
+        op, i, j = volta[(i, j)]
+        cont[op] += 1
+    return cont
+
+
+def referencia(notas, rep, cid):
+    """Referência para alinhar uma gravação de canção: a partitura ou o trecho de reconhecimento,
+    repetidos o bastante para cobrir a execução, o que tiver menor custo de edição.
+
+    Cada gravação repete a canção (ou só o trecho) várias vezes e não há anotação manual do que foi
+    tocado; comparar com uma única passagem contaria as repetições como inserções. Erros do executante
+    continuam contando como erros. Devolve (nome, esperadas, Alinhamento)."""
+    c = next(c for c in rep if c["id"] == cid)
+    completa = [n["midi"] for n in c["notes"]]
+    trecho = completa[: c["reconhecer_primeiras"]]
+    melhor = None
+    for nome, base in (("partitura", completa), ("trecho", trecho)):
+        esp = base * (len(notas) // len(base) + 2)
+        al = alinhar(notas, esp)
+        custo = al.trocas + len(al.insercoes) + len(al.omissoes)
+        if melhor is None or custo < melhor[0]:
+            melhor = (custo, nome, esp, al)
+    return melhor[1:]
+
+
 def esperadas(rep, cid):
     c = next((c for c in rep if c["id"] == cid), None)
     return None if c is None else [n["midi"] for n in c["notes"]]
@@ -290,6 +358,17 @@ def tabela(linhas, colunas=None, titulo=None):
     print()
 
 
+def wilson(k, n, z=1.96):
+    """Intervalo de confiança de Wilson (95%) para a proporção k/n."""
+    if n == 0:
+        return (float("nan"), float("nan"))
+    p = k / n
+    den = 1 + z * z / n
+    centro = (p + z * z / (2 * n)) / den
+    meia = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return (max(0.0, centro - meia), min(1.0, centro + meia))
+
+
 def mediana_p95(v):
     v = [x for x in v if x is not None]
     if not v:
@@ -351,9 +430,10 @@ def _avaliar_sessao(args):
          "reconhecidas": rec, "ms_por_s": ex.ms_por_s}
     esp = esperadas(rep, s.alvo) if s.tipo == "cancao" else None
     if esp:
-        al = alinhar(ex.notas, esp)
+        _, _, al = referencia(ex.notas, rep, s.alvo)
         r.update(acertos=al.acertos, tocadas=al.tocadas, trocas=al.trocas, omissoes=len(al.omissoes),
-                 latencia=latencia_reconhecimento(ex, rep, s.alvo))
+                 latencia=latencia_reconhecimento(ex, rep, s.alvo),
+                 latencias_nota=[ex.aparicoes[i] - ex.notas[i].inicio for i, _, ok in al.pares if ok])
     return r
 
 
@@ -369,6 +449,7 @@ def avaliar_config(sessoes, rep, **kw):
     prec, rev = taxa(ac, det), taxa(ac, toc)
     min_neg = sum(r["segundos"] for r in neg) / 60
     lat_med, lat_p95 = mediana_p95([r["latencia"] for r in can if r.get("latencia") is not None])
+    nota_med, nota_p95 = mediana_p95([x for r in can for x in r["latencias_nota"]])
     return {
         "reconhecimento": taxa(sum(1 for r in can if r["alvo"] in r["reconhecidas"]), len(can)),
         "reconhecida_errada": sum(1 for r in can for x in r["reconhecidas"] if x != r["alvo"]),
@@ -378,6 +459,9 @@ def avaliar_config(sessoes, rep, **kw):
         "falsas_cancoes": sum(len(r["reconhecidas"]) for r in neg + err) if (neg or err) else None,
         "latencia_med_ms": None if lat_med is None else lat_med * 1000,
         "latencia_p95_ms": None if lat_p95 is None else lat_p95 * 1000,
+        "lat_nota_med_ms": None if nota_med is None else nota_med * 1000,
+        "lat_nota_p95_ms": None if nota_p95 is None else nota_p95 * 1000,
+        "acertos": ac,
         "ms_por_s": float(np.mean([r["ms_por_s"] for r in rs])) if rs else None,
         "n_cancoes": len(can), "n_negativas": len(neg), "n_erros": len(err),
     }

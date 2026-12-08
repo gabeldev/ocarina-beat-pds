@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from ocarina_beat import audio
-from ocarina_beat.jogo import Jogo
+from ocarina_beat.jogo import Jogo, trecho
 from ocarina_beat.motor import Processador
 from ocarina_beat.segmentador import NotaDetectada, analisar, segmentar
 
@@ -33,7 +33,7 @@ def tipos(ev):
 def test_aprender_completa():
     j = Jogo([CANCAO], "aprender", "teste")
     ev = executar(j, [(a["midi"], a["beats"]) for a in CANCAO["notes"]])
-    assert tipos(ev)[-1] == "completa" and "divergencia" not in tipos(ev)
+    assert "completa" in tipos(ev) and "divergencia" not in tipos(ev)
     assert "teste" in j.aprendidas
 
 
@@ -44,28 +44,41 @@ def test_aprender_nota_errada_reinicia():
     assert d.dados["motivo"] == "nota" and d.dados["esperada"] == "F5" and d.dados["posicao"] == 1
     # depois do erro, recomeça do início e completa
     ev = executar(j, [(a["midi"], a["beats"]) for a in CANCAO["notes"]], t0=10)
-    assert tipos(ev)[-1] == "completa"
+    assert "completa" in tipos(ev)
 
 
 def test_aprender_nota_errada_que_e_a_primeira_ja_conta():
     j = Jogo([CANCAO], "aprender", "teste")
-    ev = executar(j, [(74, 1), (74, 1)])  # a segunda deveria ser F5; mas é D5, início válido
-    assert tipos(ev) == ["progresso", "divergencia", "progresso"]
+    ev = executar(j, [(74, 1), (77, 1), (74, 1)])  # a terceira deveria ser G5; mas é D5, início válido
+    assert tipos(ev) == ["progresso", "progresso", "divergencia", "progresso"]
+
+
+def test_aprender_ignora_nota_de_passagem():
+    # D5 -> (D#5 da troca de dedos) -> F5: a passagem não é erro
+    j = Jogo([CANCAO], "aprender", "teste")
+    ev = executar(j, [(74, 1), (75, 0.1), (77, 1)])
+    assert tipos(ev) == ["progresso", "progresso"]
 
 
 def test_aprender_ritmo_errado():
     # CANCAO: D5(1) F5(1) G5(2) F5(1) D5(1). A nota longa (G5) tocada curta inverte o ritmo
-    j = Jogo([CANCAO], "aprender", "teste")
+    j = Jogo([CANCAO], "aprender", "teste", exigir_ritmo=True)
     ev = executar(j, [(74, 1), (77, 1), (79, 0.4), (77, 1)])
     d = [e for e in ev if e.tipo == "divergencia"]
     assert d and d[0].dados["motivo"] == "ritmo" and d[0].dados["posicao"] == 3
+
+
+def test_aprender_sem_ritmo_obrigatorio_aceita_ritmo_errado():
+    j = Jogo([CANCAO], "aprender", "teste")
+    ev = executar(j, [(74, 1), (77, 1), (79, 0.4), (77, 1)])
+    assert "divergencia" not in tipos(ev)
 
 
 def test_aprender_tolera_ritmo_de_iniciante():
     # curtas um pouco desiguais e a longa só 1,5x mais longa: a estrutura está certa
     j = Jogo([CANCAO], "aprender", "teste")
     ev = executar(j, [(74, 1), (77, 1.6), (79, 2.4), (77, 1.2), (74, 1)])
-    assert "divergencia" not in tipos(ev) and tipos(ev)[-1] == "completa"
+    assert "divergencia" not in tipos(ev) and "completa" in tipos(ev)
 
 
 def test_livre_reconhece_ritmo_de_iniciante():
@@ -85,9 +98,12 @@ def test_livre_reconhece_ritmo_de_iniciante():
 def test_livre_recusa_notas_todas_iguais():
     ep = {"id": "ep", "nome": "Ep", "reconhecer_primeiras": 6,
           "notes": [{"midi": m, "beats": b} for m, b in [(86, .5), (83, .5), (81, 2), (86, .5), (83, .5), (81, 2)]]}
-    j = Jogo([ep], "livre")
+    j = Jogo([ep], "livre", exigir_ritmo=True)
     ev = executar(j, [(86, 1), (83, 1), (81, 1), (86, 1), (83, 1), (81, 1)])
     assert "reconhecida" not in tipos(ev)
+    # sem ritmo obrigatório (padrão), as notas certas bastam
+    j = Jogo([ep], "livre")
+    assert "reconhecida" in tipos(executar(j, [(86, 1), (83, 1), (81, 1), (86, 1), (83, 1), (81, 1)]))
 
 
 def test_aprender_timeout():
@@ -151,7 +167,7 @@ def test_ponta_a_ponta_aprender_com_audio(bpm):
         ev += j.atualizar(p.notas, p.tempo)
     p.finalizar()
     ev += j.atualizar(p.notas, p.tempo)
-    assert tipos(ev)[-1] == "completa", tipos(ev)
+    assert "completa" in tipos(ev), tipos(ev)
 
 
 def test_ponta_a_ponta_livre_com_audio_e_ruido():
@@ -190,9 +206,16 @@ def test_repertorio_real_nos_dois_modos(bpm):
     for c in rep:
         livre = [e.dados["id"] for e in _rodar(rep, "livre", None, c, bpm) if e.tipo == "reconhecida"]
         assert livre == [c["id"]], (c["id"], livre)
-        ap = _rodar(rep, "aprender", c["id"], c, bpm)
-        assert tipos(ap)[-1] == "completa" and "divergencia" not in tipos(ap), c["id"]
+        ap = _rodar(rep, "aprender", c["id"], trecho(c), bpm)  # o jogador toca o trecho ensinado
+        assert "completa" in tipos(ap) and "divergencia" not in tipos(ap), c["id"]
 
+
+
+def test_aprender_completa_no_trecho_que_identifica_a_cancao():
+    # CANCAO tem 5 notas e reconhecer_primeiras = 4: o aprender completa na 4ª, como o livre
+    j = Jogo([CANCAO], "aprender", "teste")
+    ev = executar(j, [(a["midi"], a["beats"]) for a in CANCAO["notes"][:4]])
+    assert tipos(ev) == ["progresso"] * 3 + ["completa"]
 
 
 def test_aprender_aceita_nota_alta_e_mostra_a_esperada():

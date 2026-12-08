@@ -2,7 +2,8 @@
 
 Uma canção é reconhecida quando as `reconhecer_primeiras` notas (consecutivas
 entre as detectadas) correspondem às esperadas (até TOL_AFINACAO semitons de cada uma),
-na ordem, e o ritmo é proporcional.
+na ordem; entre duas notas certas, até MAX_PULOS notas de passagem são ignoradas. Com `exigir_ritmo` (desligado por padrão: EXIGIR_RITMO), o ritmo também precisa ser
+proporcional; sem ele, só as notas decidem e o ritmo serve apenas para desempatar.
 O ritmo usa o intervalo entre ataques (IOI) das N-1 primeiras notas e é conferido pela
 estrutura: o que é longo na canção tem de ser claramente mais longo do que o curto, e nenhuma
 relação entre dois intervalos pode ficar muito distorcida. O andamento não importa. A duração da
@@ -19,6 +20,7 @@ import numpy as np
 RAZAO_LONGO = 1.5  # na canção, um intervalo é "mais longo" que outro se for pelo menos 1,5x
 MIN_RAZAO_TOCADA = 1.2  # tocado, o mais longo precisa durar pelo menos 1,2x o mais curto
 MAX_DISTORCAO = 3.0  # nenhuma relação entre dois intervalos pode ficar distorcida mais que 3x
+EXIGIR_RITMO = False  # só as notas decidem; True volta a exigir o ritmo proporcional
 TOL_AFINACAO = 0.7  # semitons: a nota tocada vale como a esperada se estiver até 70 cents dela
 
 
@@ -32,6 +34,46 @@ def bate(nota, midi_esperado, tol=TOL_AFINACAO):
     para tolerar notas que saem altas ou baixas (ex.: Dó grave da flauta doce ~40 cents alto)."""
     return abs(altura(nota) - midi_esperado) <= tol
 MAX_PAUSA_S = 5.0  # intervalo entre ataques acima disso quebra a sequência
+
+# Notas de passagem: o que a flauta real põe entre duas notas certas e não é erro do jogador.
+# Medido nas gravações (E02/E07): troca de dedilhado (Ré♯5 de 40–96 ms entre Ré5 e Fá5), nota que
+# afunda antes da seguinte (Lá5 caindo a -86 cents por 120–180 ms antes do Si5), sopro forte que
+# sobe a nota além do semitom, e erro de oitava no ataque (Si4 de 30–60 ms junto do Si5).
+MAX_PULOS = 2  # notas a mais toleradas entre duas notas esperadas consecutivas
+MAX_PASSAGEM_S = 0.2  # nota mais curta que isso entre duas certas é passagem
+VIZINHA_ST = 1.3  # deriva da nota anterior: até ~1 semitom (com folga de afinação)
+MIN_NOTA_S = 0.05  # para contar como nota da canção; mais curta é passagem (só no modo livre)
+
+
+def passagem(nota, anterior, proxima, usar_duracao=True):
+    """A nota a mais, entre a esperada `anterior` (já tocada) e a `proxima` (MIDI), pode ser ignorada?
+
+    `usar_duracao=False` no modo Aprender, onde a nota é julgada antes de terminar."""
+    h = altura(nota)
+    if usar_duracao and nota.duracao < MAX_PASSAGEM_S:
+        return True
+    if abs(h - anterior) <= VIZINHA_ST:  # a nota anterior derivando (afundou ou subiu)
+        return True
+    return any(abs(h - (m + d)) <= TOL_AFINACAO for m in (anterior, proxima) for d in (-12, 12))  # oitava
+
+
+def _casar(notas, i, midis):
+    """Índices das notas que casam com `midis` a partir de notas[i], pulando passagens; ou None."""
+    conta = lambda nota, m: bate(nota, m) and nota.duracao >= MIN_NOTA_S
+    if not conta(notas[i], midis[0]):
+        return None
+    idx, j = [i], i + 1
+    for k in range(1, len(midis)):
+        pulos = 0
+        while j < len(notas) and not conta(notas[j], midis[k]):
+            if pulos >= MAX_PULOS or not passagem(notas[j], midis[k - 1], midis[k]):
+                return None
+            pulos, j = pulos + 1, j + 1
+        if j >= len(notas):
+            return None
+        idx.append(j)
+        j += 1
+    return idx
 
 
 @dataclass
@@ -77,7 +119,7 @@ def _erro_ritmo(notas, esperado):
     return float(np.max(np.abs(ioi / ioi.sum() - esp / esp.sum()) / (esp / esp.sum())))
 
 
-def reconhecer(notas, repertorio):
+def reconhecer(notas, repertorio, exigir_ritmo=EXIGIR_RITMO):
     """Devolve o melhor Resultado (menor erro de ritmo) ou None.
 
     Procura o trecho em qualquer posição de `notas`, para tolerar notas soltas antes.
@@ -89,15 +131,18 @@ def reconhecer(notas, repertorio):
         midis = [a["midi"] for a in alvo]
         beats = [a["beats"] for a in alvo]
         for i in range(len(notas) - n + 1):
-            trecho = notas[i : i + n]
-            if not all(bate(t, m) for t, m in zip(trecho, midis)):
+            idx = _casar(notas, i, midis)
+            if idx is None:
                 continue
+            trecho = [notas[k] for k in idx]
             e = _erro_ritmo(trecho, beats)
             # ritmo pela estrutura, medido pelo intervalo entre ataques (quem toca ligado) OU pela
             # duração das notas (iniciante que pausa para trocar os dedos e marca o ritmo pelo som)
             ioi = np.diff([x.inicio for x in trecho])
             duracoes = [x.duracao for x in trecho[:-1]]
-            if e is None or not (ritmo_ok(ioi, beats[:-1]) or ritmo_ok(duracoes, beats[:-1])):
+            if e is None:  # pausa longa demais (ou ataques fora de ordem): não é uma sequência
+                continue
+            if exigir_ritmo and not (ritmo_ok(ioi, beats[:-1]) or ritmo_ok(duracoes, beats[:-1])):
                 continue
             if melhor is None or e < melhor.erro_ritmo:
                 melhor = Resultado(c["id"], c["nome"], e, trecho[0].inicio, trecho[-1].fim)

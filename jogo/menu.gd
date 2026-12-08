@@ -8,12 +8,14 @@ signal livre
 signal continuar
 signal ouvir_de_novo
 signal menu_inicial
+signal ritmo(exigir: bool)
 
 const AMBAR := Color("E9A93A")
 const CREME := Color("F3E9D8")
 const PAINEL := Color(0.10, 0.14, 0.21, 0.82)
 
 var usar_microfone := true  # false = demonstração (o serviço simula a canção)
+var exigir_ritmo := false  # espelha o estado do serviço
 var tela := "inicio"
 var _cancoes: Array = []
 var _aprendidas: Array = []
@@ -79,6 +81,7 @@ func mostrar(qual: String) -> void:
 			_botao("Aprender uma canção", func(): mostrar("cancoes"))
 			_botao("Tocar livre", func(): _fechar(); livre.emit())
 			_botao(_texto_entrada(), _trocar_entrada)
+			_botao(_texto_ritmo(), _trocar_ritmo)
 			_botao("Sair", func(): get_tree().quit())
 		"cancoes":
 			_titulo("Aprender", "Escolha uma canção")
@@ -92,6 +95,7 @@ func mostrar(qual: String) -> void:
 			_botao("Continuar", func(): _fechar(); continuar.emit())
 			_botao("Ouvir a canção de novo", func(): _fechar(); ouvir_de_novo.emit())
 			_botao("Trocar de canção", func(): mostrar("cancoes"))
+			_botao(_texto_ritmo(), _trocar_ritmo)
 			_botao("Menu inicial", func(): mostrar("inicio"); menu_inicial.emit())
 	await get_tree().process_frame
 	var primeiro := _caixa.get_children().filter(func(n): return n is Button)
@@ -110,6 +114,25 @@ func _texto_entrada() -> String:
 func _trocar_entrada() -> void:
 	usar_microfone = not usar_microfone
 	mostrar("inicio")
+
+
+## Atualiza a opção quando o serviço informa o estado (e redesenha se o menu estiver aberto).
+func definir_ritmo(exigir: bool) -> void:
+	if exigir == exigir_ritmo:
+		return
+	exigir_ritmo = exigir
+	if visible and tela in ["inicio", "pausa"]:
+		mostrar(tela)
+
+
+func _texto_ritmo() -> String:
+	return "Ritmo: " + ("obrigatório" if exigir_ritmo else "livre (só as notas)")
+
+
+func _trocar_ritmo() -> void:
+	exigir_ritmo = not exigir_ritmo
+	ritmo.emit(exigir_ritmo)
+	mostrar(tela)
 
 
 func _titulo(txt: String, sub: String) -> void:

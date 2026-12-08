@@ -55,10 +55,17 @@ def test_nota_errada_rejeita(rep):
     assert r is None or r.id != c["id"]
 
 
-def test_ritmo_muito_errado_rejeita(rep):
+def test_ritmo_muito_errado_rejeita_quando_exigido(rep):
     c = next(x for x in rep if x["id"] == "epona_song")
     n = c["reconhecer_primeiras"]
-    assert reconhecer(tocar(c, n=n, jitter=[1, 3, 0.3, 1, 1, 1][:n]), rep) is None
+    assert reconhecer(tocar(c, n=n, jitter=[1, 3, 0.3, 1, 1, 1][:n]), rep, exigir_ritmo=True) is None
+
+
+def test_sem_ritmo_obrigatorio_reconhece_so_pelas_notas(rep):
+    for c in rep:
+        n = c["reconhecer_primeiras"]
+        r = reconhecer(tocar(c, n=n, jitter=[1, 3, 0.3, 2, 0.5, 1][:n]), rep)
+        assert r is not None and r.id == c["id"]
 
 
 def test_notas_soltas_antes(rep):

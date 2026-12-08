@@ -66,8 +66,7 @@ def _intervalos(args):
     ex = C.processar(s.x, s.fs, rep)
     ex8 = ex.notas
     ex3 = C.processar(s.x, s.fs, rep, min_quadros_transicao=3).notas  # sem a confirmação de legato
-    esp = C.esperadas(rep, s.alvo)
-    al8, al3 = C.alinhar(ex8, esp), C.alinhar(ex3, esp)
+    al8, al3 = C.referencia(ex8, rep, s.alvo)[2], C.referencia(ex3, rep, s.alvo)[2]
     linhas = []
     for a, b in zip(ex8, ex8[1:]):
         gap = b.inicio - a.fim

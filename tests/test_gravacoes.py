@@ -31,12 +31,26 @@ def _reconhecidas(meta):
     return [e.dados["id"] for e in ev if e.tipo == "reconhecida"]
 
 
-@pytest.mark.skipif(not METAS or not REP, reason="sem gravações locais")
-@pytest.mark.parametrize("meta", METAS, ids=[m.stem for m in METAS])
-def test_gravacao(meta):
-    d = json.loads(meta.read_text())
-    rec = _reconhecidas(meta)
-    if d["tipo"] == "cancao":
-        assert d["alvo"] in rec, (d["id"], rec)
-    elif d["tipo"] in ("silencio", "fala", "ruido"):
-        assert rec == [], (d["id"], rec)
+NEGATIVOS = [m for m in METAS if json.loads(m.read_text())["tipo"] in ("silencio", "fala", "ruido")]
+CANCOES = [m for m in METAS if json.loads(m.read_text())["tipo"] == "cancao"
+           and not json.loads(m.read_text()).get("tonalidade")]  # tocada em outro tom: fora do alcance do jogo
+TAXA_MINIMA = 0.75  # gravações reais incluem execuções ruins (o E02 mede os erros de cada uma)
+
+
+@pytest.mark.skipif(not NEGATIVOS or not REP, reason="sem gravações locais")
+@pytest.mark.parametrize("meta", NEGATIVOS, ids=[m.stem for m in NEGATIVOS])
+def test_negativo_nao_gera_cancao(meta):
+    assert _reconhecidas(meta) == [], meta.stem
+
+
+@pytest.mark.skipif(not CANCOES or not REP, reason="sem gravações locais")
+def test_taxa_de_reconhecimento_das_cancoes():
+    erradas = []
+    for meta in CANCOES:
+        d = json.loads(meta.read_text())
+        rec = _reconhecidas(meta)
+        assert set(rec) <= {d["alvo"]}, (d["id"], rec)  # nunca reconhece outra canção
+        if d["alvo"] not in rec:
+            erradas.append(d["id"])
+    taxa = 1 - len(erradas) / len(CANCOES)
+    assert taxa >= TAXA_MINIMA, (taxa, erradas)

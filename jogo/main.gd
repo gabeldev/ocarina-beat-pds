@@ -1,7 +1,7 @@
 extends Node3D
 ## Cena principal: menu -> jogo. Liga os eventos da Ponte (serviço Python) ao personagem,
 ## às reações da cena e ao HUD. Os sons saem do serviço Python (ele silencia o microfone).
-## Teclas no jogo: ESC = pausa | R = ouvir de novo | S = simular a canção atual (teste sem flauta)
+## Teclas no jogo: ESC = pausa | R = ouvir de novo | T = afinador | S = simular a canção atual (teste sem flauta)
 
 const POSE_JOGO := {"pos": Vector3(0.8, 0.95, 2.8), "alvo": Vector3(0, 0.45, 0)}
 const RAIO_MENU := 4.2
@@ -46,6 +46,7 @@ func _ready() -> void:
 	menu.continuar.connect(func(): hud.visible = true)
 	menu.ouvir_de_novo.connect(func(): hud.visible = true; _ouvir())
 	menu.menu_inicial.connect(_voltar_ao_menu)
+	menu.ritmo.connect(func(exigir): Ponte.enviar("ritmo", {"ativo": exigir}))
 	hud.visible = false
 	hud.titulo("Aguardando o serviço Python…")
 	_pedir_estado()
@@ -165,6 +166,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			hud.visible = false
 			menu.mostrar("pausa")
 		KEY_R: _ouvir()
+		KEY_T: hud.alternar_afinador()
 		KEY_S: Ponte.enviar("simular", {"id": _alvo if _alvo != "" else _cancoes[0].id, "bpm": 100})
 
 
@@ -179,7 +181,7 @@ func _cancao(id: String) -> Dictionary:
 func _ao_cancoes(d: Dictionary) -> void:
 	_cancoes = d.lista
 	menu.definir_cancoes(_cancoes)
-	hud.ajuda("ESC menu · R ouvir de novo")
+	hud.ajuda("ESC menu · R ouvir de novo · T afinador")
 	_atualizar_modo()
 
 
@@ -187,13 +189,14 @@ func _ao_estado(d: Dictionary) -> void:
 	_conectado = true
 	_microfone_ativo = d.get("microfone", false)
 	menu.definir_aprendidas(d.aprendidas)
+	menu.definir_ritmo(d.get("ritmo", false))
 
 
 func _atualizar_modo() -> void:
 	var c := _cancao(_alvo)
 	if _modo == "aprender" and not c.is_empty():
 		hud.titulo("Aprender · %s" % c.nome)
-		hud.sequencia(c.notas)
+		hud.sequencia(c.notas.slice(0, int(c.reconhecer_primeiras)))  # o trecho que identifica a canção
 	else:
 		hud.titulo("Tocar livre")
 		hud.sequencia([])
@@ -202,6 +205,7 @@ func _atualizar_modo() -> void:
 func _ao_nivel(d: Dictionary) -> void:
 	# medidor: -60 dBFS (silêncio) a -15 dBFS (forte)
 	hud.nivel(clampf((float(d.dbfs) + 60.0) / 45.0, 0.0, 1.0))
+	hud.afinar(d.midi, float(d.dbfs))
 	if d.nome == null:
 		hud.silencio()
 	else:

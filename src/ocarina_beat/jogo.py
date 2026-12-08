@@ -5,7 +5,7 @@ mostrar ou tocar. `Evento.para_json()` é o formato que irá para a interface 3D
 
 Modos:
 - livre:   a cada atualização, testa se o final do histórico forma uma canção do repertório;
-- aprender: confere nota a nota a execução de uma canção escolhida, completa.
+- aprender: confere nota a nota o trecho que identifica a canção escolhida (o mesmo do livre).
 """
 
 import json
@@ -14,10 +14,16 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .notas import nome_nota
-from .reconhecedor import bate, reconhecer, relacao_ok
+from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, bate, passagem, reconhecer, relacao_ok
 
 REPETIR_APOS_S = 8.0  # modo livre: a mesma canção só é reconhecida de novo depois disso
 TIMEOUT_S = 6.0  # sem nova nota por esse tempo, a tentativa é considerada incompleta
+
+
+def trecho(cancao):
+    """A canção cortada nas notas que a identificam (as mesmas que o modo livre reconhece)."""
+    n = cancao.get("reconhecer_primeiras") or len(cancao["notes"])
+    return {**cancao, "notes": cancao["notes"][:n]}
 
 
 @dataclass
@@ -31,10 +37,12 @@ class Evento:
 
 
 class Jogo:
-    def __init__(self, repertorio, modo="livre", alvo=None):
+    def __init__(self, repertorio, modo="livre", alvo=None, exigir_ritmo=EXIGIR_RITMO):
         self.rep = repertorio
         self.modo = modo
-        self.alvo = next(c for c in repertorio if c["id"] == alvo) if modo == "aprender" else None
+        self.exigir_ritmo = exigir_ritmo  # False: só as notas decidem (livre e aprender)
+        # o aprender ensina o mesmo trecho que o livre reconhece (as `reconhecer_primeiras` notas)
+        self.alvo = trecho(next(c for c in repertorio if c["id"] == alvo)) if modo == "aprender" else None
         self.aprendidas = set()
         self._vistas = 0  # quantas notas já geraram evento "nota"
         self._corte = -1.0  # no modo livre, só notas com início depois disso entram no histórico
@@ -45,6 +53,7 @@ class Jogo:
         self._idx = 0
         self._onsets = []
         self._aceitas = []  # índices (na lista de notas) das notas aceitas na tentativa
+        self._pulos = 0  # notas de passagem ignoradas desde a última aceita
 
     def atualizar(self, notas, t):
         """`notas`: todas as notas até agora (fechadas + em andamento). Devolve os eventos novos."""
@@ -72,7 +81,7 @@ class Jogo:
     # --- modo livre ---
     def _livre(self, notas, t):
         hist = [n for n in notas if n.inicio > self._corte]
-        r = reconhecer(hist, self.rep)
+        r = reconhecer(hist, self.rep, self.exigir_ritmo)
         if r is None:
             return []
         self._corte = hist[-1].inicio  # consome tudo até aqui, evita disparar duas vezes
@@ -91,11 +100,15 @@ class Jogo:
     def _conferir(self, n, todas=None, i_nota=None):
         notas = self.alvo["notes"]
         if not bate(n, notas[self._idx]["midi"]):
+            if (self._idx > 0 and self._pulos < MAX_PULOS
+                    and passagem(n, notas[self._idx - 1]["midi"], notas[self._idx]["midi"], usar_duracao=False)):
+                self._pulos += 1  # nota de passagem (troca de dedos, nota anterior derivando): ignora
+                return []
             ev = self._divergir(n, "nota")
             # a nota errada pode ser o começo de uma nova tentativa
             return [ev] + (self._conferir(n, todas, i_nota) if bate(n, notas[0]["midi"]) else [])
         k = len(self._onsets)  # notas já aceitas; esta é a de índice k
-        if k >= 2:
+        if self.exigir_ritmo and k >= 2:
             # o intervalo que acabou de fechar precisa respeitar a relação com cada um dos anteriores
             ioi = np.diff(self._onsets)
             tocado = n.inicio - self._onsets[-1]
@@ -111,6 +124,7 @@ class Jogo:
                 return [self._divergir(n, "ritmo", esperado_s=round(e_novo * escala, 2), tocado_s=round(float(tocado), 2))]
         self._onsets.append(n.inicio)
         self._aceitas.append(i_nota)
+        self._pulos = 0
         self._idx += 1
         if self._idx == len(notas):
             self.aprendidas.add(self.alvo["id"])

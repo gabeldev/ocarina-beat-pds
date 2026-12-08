@@ -8,6 +8,9 @@ confirmação de 3 quadros depois de silêncio e 8 em legato):
 2. salto (256, 512, 1024): define a resolução temporal; o segmentador conta quadros, então a
    confirmação em milissegundos muda junto;
 3. confirmação (min_quadros = 2, 3, 5 depois de silêncio; min_quadros_transicao = 3, 5, 8, 12 em legato).
+Mais a combinação 5 + 12 quadros, a de maior acurácia numa grade 3–5 × 8–16; ela não foi adotada
+porque atrasa as notas ligadas (P95 da latência de nota) e detecta menos notas certas.
+A latência de nota vai do ataque à nota exposta na tela (notas acertadas).
 
 Saídas: e05_parametros.csv e e05_parametros.png.
 """
@@ -17,8 +20,8 @@ import sys
 import comum as C
 
 FS = 48000
-COLUNAS = ["varredura", "valor", "reconhecimento", "acuracia_nota", "f1_eventos", "falsas_notas_min",
-           "falsas_cancoes", "latencia_med_ms", "latencia_p95_ms", "ms_por_s"]
+COLUNAS = ["varredura", "valor", "reconhecimento", "acuracia_nota", "f1_eventos", "acertos", "falsas_notas_min",
+           "falsas_cancoes", "lat_nota_med_ms", "lat_nota_p95_ms", "ms_por_s"]
 
 
 def main(argv=None):
@@ -34,6 +37,9 @@ def main(argv=None):
     for q in (3, 5, 8, 12):
         linhas.append({"varredura": "confirmação em legato", "valor": f"{q} quadros",
                        **C.avaliar_config(sess, rep, min_quadros_transicao=q)})
+    # combinação das duas confirmações (a melhor acurácia da grade 3–5 × 8–16 quadros)
+    linhas.append({"varredura": "confirmações combinadas", "valor": "5 e 12 quadros",
+                   **C.avaliar_config(sess, rep, min_quadros=5, min_quadros_transicao=12)})
     C.tabela(linhas, COLUNAS, "Varredura de parâmetros (padrão do jogo: janela 2048, salto 512, 3 e 8 quadros)")
     C.salvar_csv("e05_parametros.csv", linhas)
 

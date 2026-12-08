@@ -17,7 +17,8 @@ import numpy as np
 from . import audio, fontes
 from .ganho import ControleGanho
 from .instrumento import INSTRUMENTOS, PADRAO
-from .jogo import Jogo
+from .jogo import Jogo, trecho
+from .reconhecedor import EXIGIR_RITMO
 from .motor import Processador
 from .notas import nome_nota
 from .reconhecedor import carregar_repertorio
@@ -42,7 +43,8 @@ class Servidor:
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.porta_comandos = self.rx.getsockname()[1]
         self.modo, self.alvo = "livre", None
-        self.jogo = Jogo(rep, "livre")
+        self.ritmo = EXIGIR_RITMO  # exigir o ritmo proporcional (opção do menu do jogo)
+        self.jogo = Jogo(rep, "livre", exigir_ritmo=self.ritmo)
         self.fonte = self.proc = None
         self._t_nivel = -1.0
         self.ativo = True
@@ -63,7 +65,7 @@ class Servidor:
         self.enviar("estado", modo=self.modo, alvo=self.alvo, instrumento=self.instrumento,
                     ouvindo=self.fonte is not None, microfone=self._ao_vivo and self.fonte is not None,
                     ganho_automatico=bool(self.ganho and self.ganho.ativo),
-                    sons=self.sons, aprendidas=sorted(self.jogo.aprendidas))
+                    sons=self.sons, ritmo=self.ritmo, aprendidas=sorted(self.jogo.aprendidas))
 
     # --- som do jogo ---
     def _tocar(self, x, tipo, marcas=()):
@@ -106,7 +108,7 @@ class Servidor:
     def _novo_jogo(self, modo, alvo=None):
         aprendidas = self.jogo.aprendidas
         self.modo, self.alvo = modo, alvo
-        self.jogo = Jogo(self.rep, modo, alvo)
+        self.jogo = Jogo(self.rep, modo, alvo, exigir_ritmo=self.ritmo)
         self.jogo.aprendidas |= aprendidas
         if self.proc:  # recomeça o histórico de notas junto com o jogo
             self.proc = Processador(self.proc.fs, self.instrumento)
@@ -115,7 +117,7 @@ class Servidor:
     def _iniciar_fonte(self, fs, blocos, ao_vivo=False):
         self._ao_vivo = ao_vivo
         self.proc = Processador(fs, self.instrumento)
-        self.jogo = Jogo(self.rep, self.modo, self.alvo)
+        self.jogo = Jogo(self.rep, self.modo, self.alvo, exigir_ritmo=self.ritmo)
         self.fonte = iter(blocos)
         self._t_nivel = -1.0
         self.estado()
@@ -143,7 +145,10 @@ class Servidor:
                 c = self.por_id.get(msg.get("id") or self.alvo)
                 if c is None:
                     return self.enviar("erro", mensagem=f"canção desconhecida: {msg.get('id')!r}")
-                self._tocar_cancao(c, "referencia", msg.get("bpm", 100))
+                self._tocar_cancao(trecho(c), "referencia", msg.get("bpm", 100))  # o trecho que o jogador vai tocar
+            elif cmd == "ritmo":
+                self.ritmo = self.jogo.exigir_ritmo = bool(msg.get("ativo", True))
+                self.estado()
             elif cmd == "sons":
                 self.sons = bool(msg.get("ativo", True))
                 self.estado()

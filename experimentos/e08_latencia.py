@@ -31,8 +31,7 @@ import comum as C
 def _medir(args):
     s, rep = args
     ex = C.processar(s.x, s.fs, rep)
-    esp = C.esperadas(rep, s.alvo)
-    al = C.alinhar(ex.notas, esp)
+    _, _, al = C.referencia(ex.notas, rep, s.alvo)
     notas = [ex.aparicoes[i] - ex.notas[i].inicio for i, _, ok in al.pares if ok]
     return {"sessao": s.id, "nota_s": notas, "reconhecimento_s": C.latencia_reconhecimento(ex, rep, s.alvo),
             "ms_bloco": ex.ms_bloco, "captura_s": (s.meta or {}).get("latencia_s")}

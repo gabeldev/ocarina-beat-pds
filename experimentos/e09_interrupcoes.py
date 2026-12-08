@@ -27,7 +27,7 @@ SALA = 0.002  # ~ -54 dBFS
 def ponto_de_corte(s, rep):
     """Amostra no meio do intervalo entre a 3ª e a 4ª nota tocadas (pelo alinhamento)."""
     ex = C.processar(s.x, s.fs, rep)
-    al = C.alinhar(ex.notas, C.esperadas(rep, s.alvo))
+    _, _, al = C.referencia(ex.notas, rep, s.alvo)
     idx = {j: i for i, j, ok in al.pares if ok}
     if 2 not in idx or 3 not in idx:
         return None

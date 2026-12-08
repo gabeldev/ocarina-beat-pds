@@ -79,7 +79,7 @@ flowchart LR
 | Segmentador | Estados silêncio → ataque → nota ativa → liberação; separa nota sustentada de notas repetidas. |
 | Reconhecedor | Compara as últimas notas com cada canção (notas + razões de duração); decide: reconhecida, nenhuma, ou onde divergiu. |
 | Sessão e jogo | Modos Aprender e Tocar livre, histórico de notas, reinício após erro, reação. |
-| Interface | Jogo 3D em Godot (personagem, cenário, reações), HUD com as notas e a divergência, menu; tela de diagnóstico no terminal (nível, frequência, nota). |
+| Interface | Jogo 3D em Godot (personagem, cenário, reações), HUD com as notas e a divergência, guia de dedilhado da flauta, afinador (nota, frequência, desvio em cents e traçado da altura estimada nos últimos 4 s, com a nota esperada e a tolerância no modo Aprender; tecla T), menu; tela de diagnóstico no terminal (nível, frequência, nota). |
 | Registro | Configuração, eventos e métricas por sessão, para validação. |
 
 ### Stack

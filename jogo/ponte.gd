@@ -56,7 +56,7 @@ func _despachar(msg: Dictionary) -> void:
 
 
 ## Envia um comando: livre, aprender {id}, simular {id, bpm, ruido}, microfone,
-## parar, ouvir {id, bpm}, sons {ativo}, estado, cancoes, sair.
+## parar, ouvir {id, bpm}, sons {ativo}, ritmo {ativo}, estado, cancoes, sair.
 func enviar(cmd: String, extra: Dictionary = {}) -> void:
 	var m := {"cmd": cmd}
 	m.merge(extra)

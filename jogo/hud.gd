@@ -11,6 +11,8 @@ const VERMELHO := Color("E07A5F")
 const SOLFEJO := {"C": "DÓ", "D": "RÉ", "E": "MI", "F": "FÁ", "G": "SOL", "A": "LÁ", "B": "SI"}
 const ORDEM := ["C", "D", "E", "F", "G", "A", "B"]
 const FlautaDedilhado := preload("res://flauta_dedilhado.gd")
+const Afinador := preload("res://afinador.gd")
+const SEMITOM := {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
 var _fonte_titulo: SystemFont
 var _lbl_titulo: Label
@@ -23,6 +25,7 @@ var _fundo_destaque: Panel
 var _linha_seq: HBoxContainer
 var _medidor: ProgressBar
 var _flauta: FlautaDedilhado
+var _afinador: Afinador
 var _seq: Array = []  # nomes das notas da canção (modo aprender) ou histórico (livre)
 var _exibe_cancao := false
 var _guia_ativo := false
@@ -39,6 +42,7 @@ func _ready() -> void:
 	_montar_barra()
 	_montar_sequencia()
 	_montar_flauta()
+	_montar_afinador()
 	_montar_mensagem()
 
 
@@ -87,6 +91,15 @@ func silencio() -> void:
 
 func nivel(v: float) -> void:
 	_medidor.value = v
+
+
+## Altura do quadro (MIDI fracionário, ou null sem tom) e nível em dBFS, para o afinador.
+func afinar(midi, dbfs: float) -> void:
+	_afinador.amostra(midi, dbfs)
+
+
+func alternar_afinador() -> void:
+	_afinador.visible = not _afinador.visible
 
 
 ## Uma canção reconhecida no modo livre exibe a sequência sem o guia de dedilhado.
@@ -273,12 +286,33 @@ func _montar_flauta() -> void:
 
 
 func _atualizar_flauta(animar := true) -> void:
+	var proxima := _tocadas if _guia_ativo and _tocadas < _seq.size() else -1
+	var anterior := _tocadas - 1 if _guia_ativo and _tocadas >= 1 and _tocadas <= _seq.size() else -1
+	_afinador.definir_esperada(_nome_para_midi(_seq[proxima]) if proxima >= 0 else -1,
+		_nome_para_midi(_seq[anterior]) if anterior >= 0 else -1)
 	var indice := _referencia if _referencia >= 0 else _tocadas
 	var estava_visivel := _flauta.visible
 	_flauta.visible = _guia_ativo and indice >= 0 and indice < _seq.size()
 	if _flauta.visible:
 		var nome: String = _seq[indice]
 		_flauta.mostrar_nota(nome, _solfejo(nome), _referencia >= 0, animar and estava_visivel)
+
+
+func _nome_para_midi(nome: String) -> int:
+	var oitava := int(nome.substr(2 if nome.contains("#") else 1))
+	return 12 * (oitava + 1) + int(SEMITOM.get(nome.left(1), 0)) + (1 if nome.contains("#") else 0)
+
+
+func _montar_afinador() -> void:
+	_afinador = Afinador.new()
+	_afinador.add_theme_stylebox_override("panel", _caixa(PAINEL))
+	_afinador.add_theme_font_override("font", _fonte_titulo)
+	add_child(_afinador)
+	_afinador.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_afinador.offset_left = 30
+	_afinador.offset_right = 30 + Afinador.TAMANHO.x
+	_afinador.offset_top = 150
+	_afinador.offset_bottom = 150 + Afinador.TAMANHO.y
 
 
 func _desenhar_sequencia() -> void:

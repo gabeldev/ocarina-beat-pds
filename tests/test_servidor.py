@@ -96,6 +96,18 @@ def test_comando_invalido_nao_derruba(ambiente):
     assert coletar(o, lambda m: m["tipo"] == "estado")
 
 
+def test_comando_ritmo_liga_e_desliga(ambiente):
+    s, o = ambiente
+    comandar(s, cmd="ritmo", ativo=True)
+    assert coletar(o, lambda m: m["tipo"] == "estado" and m["ritmo"] is True)[-1]["ritmo"] is True
+    comandar(s, cmd="aprender", id="teste")  # o jogo novo herda a opção
+    coletar(o, lambda m: m["tipo"] == "estado" and m["modo"] == "aprender")
+    assert s.jogo.exigir_ritmo
+    comandar(s, cmd="ritmo", ativo=False)
+    assert coletar(o, lambda m: m["tipo"] == "estado" and m["ritmo"] is False)[-1]["ritmo"] is False
+    assert not s.jogo.exigir_ritmo
+
+
 def test_ouvir_toca_referencia_e_marca_as_notas(ambiente):
     s, o = ambiente
     comandar(s, cmd="ouvir", id="teste", bpm=240)
@@ -103,7 +115,7 @@ def test_ouvir_toca_referencia_e_marca_as_notas(ambiente):
     inicio = [m for m in msgs if m["tipo"] == "audio_inicio"]
     assert inicio and inicio[0]["som"] == "referencia"
     refs = [m for m in msgs if m["tipo"] == "referencia"]
-    assert [m["indice"] for m in refs] == [0, 1, 2, 3, 4] and refs[0]["nome"] == "D5"
+    assert [m["indice"] for m in refs] == [0, 1, 2, 3] and refs[0]["nome"] == "D5"  # só o trecho (4 notas)
     assert len(s.tocados) == 1
 
 
