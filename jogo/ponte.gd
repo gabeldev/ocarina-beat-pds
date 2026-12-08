@@ -27,6 +27,8 @@ const HOST := "127.0.0.1"
 const PORTA_EVENTOS := 9000
 const PORTA_COMANDOS := 9001
 
+var ultimo_contato_ms := -1  ## Time.get_ticks_msec() da última mensagem do serviço (-1: nunca)
+
 var _rx := PacketPeerUDP.new()
 var _tx := PacketPeerUDP.new()
 
@@ -50,6 +52,7 @@ func _process(_delta: float) -> void:
 
 func _despachar(msg: Dictionary) -> void:
 	var tipo: String = msg["tipo"]
+	ultimo_contato_ms = Time.get_ticks_msec()
 	evento.emit(tipo, msg)
 	if has_signal(tipo):
 		emit_signal(tipo, msg)

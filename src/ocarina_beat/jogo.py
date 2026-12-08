@@ -17,6 +17,7 @@ from .notas import nome_nota
 from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, bate, passagem, reconhecer, relacao_ok
 
 REPETIR_APOS_S = 8.0  # modo livre: a mesma canção só é reconhecida de novo depois disso
+CONTINUACAO_S = 1.0  # aprender: depois de completar, notas emendadas (pausa menor) são o resto da canção
 TIMEOUT_S = 6.0  # sem nova nota por esse tempo, a tentativa é considerada incompleta
 
 
@@ -47,6 +48,7 @@ class Jogo:
         self._vistas = 0  # quantas notas já geraram evento "nota"
         self._corte = -1.0  # no modo livre, só notas com início depois disso entram no histórico
         self._ultima = (None, -1e9)  # (id, instante) da última canção reconhecida no modo livre
+        self._continuacao = False  # aprender: ignorando o resto da canção depois de completar o trecho
         self._reiniciar()
 
     def _reiniciar(self):
@@ -69,6 +71,9 @@ class Jogo:
             cents = round((n.midi + n.cents_medio / 100.0 - midi) * 100, 1)
             ev.append(Evento("nota", n.inicio, {"midi": midi, "nome": nome_nota(midi), "cents": cents}))
             if self.modo == "aprender":
+                if self._continuacao and i_nota > 0 and n.inicio - notas[i_nota - 1].fim < CONTINUACAO_S:
+                    continue  # quem completou o trecho seguiu tocando a canção: não é nova tentativa
+                self._continuacao = False
                 ev += self._conferir(n, notas, i_nota)
         self._vistas = len(notas)
         if self.modo == "livre":
@@ -129,5 +134,6 @@ class Jogo:
         if self._idx == len(notas):
             self.aprendidas.add(self.alvo["id"])
             self._reiniciar()
+            self._continuacao = True
             return [Evento("completa", n.inicio, {"id": self.alvo["id"], "nome": self.alvo["nome"]})]
         return [Evento("progresso", n.inicio, {"tocadas": self._idx, "total": len(notas)})]

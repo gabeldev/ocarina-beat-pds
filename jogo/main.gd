@@ -20,6 +20,8 @@ var _conectado := false
 var _microfone_ativo := false
 var _em_jogo := false
 var _angulo_menu := 0.6
+var _sem_resposta := false  # o serviço parou de mandar eventos com o microfone ligado
+const SILENCIO_SERVICO_MS := 3000  # com o microfone ligado chegam ~20 eventos "nivel" por segundo
 
 
 func _ready() -> void:
@@ -66,6 +68,7 @@ func _pedir_estado() -> void:
 func _process(dt: float) -> void:
 	if not _em_jogo:
 		_angulo_menu += dt * 0.06
+	_vigiar_servico()
 	_posicionar_camera(1.0 - exp(-dt * 2.5))
 
 
@@ -188,8 +191,48 @@ func _ao_cancoes(d: Dictionary) -> void:
 func _ao_estado(d: Dictionary) -> void:
 	_conectado = true
 	_microfone_ativo = d.get("microfone", false)
+	if _em_jogo and _fora_de_sincronia(d):
+		_ressincronizar()
+		return
 	menu.definir_aprendidas(d.aprendidas)
 	menu.definir_ritmo(d.get("ritmo", false))
+
+
+## O serviço reiniciado volta ao modo livre, sem microfone e sem a opção de ritmo; o jogo
+## percebe pelo "estado" que ele anuncia ao subir e manda de novo o que estava em uso.
+func _fora_de_sincronia(d: Dictionary) -> bool:
+	if d.get("modo", "") != _modo or bool(d.get("ritmo", false)) != menu.exigir_ritmo:
+		return true
+	if _modo == "aprender" and d.get("alvo") != _alvo:
+		return true
+	return menu.usar_microfone and not d.get("microfone", false)
+
+
+func _ressincronizar() -> void:
+	if _modo == "aprender":
+		Ponte.enviar("aprender", {"id": _alvo})
+	else:
+		Ponte.enviar("livre")
+	Ponte.enviar("ritmo", {"ativo": menu.exigir_ritmo})
+	if menu.usar_microfone:
+		Ponte.enviar("microfone")
+	hud.mensagem("Serviço Python reconectado", "info")
+	Ponte.enviar("estado")
+
+
+## Com o microfone ligado o serviço manda eventos o tempo todo; se eles param, avisa na tela
+## e volta a pedir o estado até o serviço responder (o reinício é tratado em _ao_estado).
+func _vigiar_servico() -> void:
+	if not (_em_jogo and _microfone_ativo and menu.usar_microfone) or Ponte.ultimo_contato_ms < 0:
+		return
+	var parado := Time.get_ticks_msec() - Ponte.ultimo_contato_ms > SILENCIO_SERVICO_MS
+	if parado and not _sem_resposta:
+		_sem_resposta = true
+		hud.mensagem("Sem resposta do serviço Python: reinicie o servidor", "erro")
+		_conectado = false
+		_pedir_estado()
+	elif not parado and _sem_resposta:
+		_sem_resposta = false
 
 
 func _atualizar_modo() -> void:

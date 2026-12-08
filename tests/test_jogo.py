@@ -224,3 +224,13 @@ def test_aprender_aceita_nota_alta_e_mostra_a_esperada():
     ev = j.atualizar(notas, 1.0)
     assert [e.tipo for e in ev] == ["nota", "progresso"]
     assert ev[0].dados["nome"] == "D5" and ev[0].dados["cents"] == 55.0
+
+
+def test_aprender_ignora_o_resto_da_cancao_depois_de_completar():
+    # quem completa o trecho e segue tocando a canção não deve ver "divergência"
+    j = Jogo([OUTRA], "aprender", "outra")
+    ev = executar(j, [(m, 1) for m in (72, 76, 79, 83, 84, 81, 79)])
+    assert "completa" in tipos(ev) and "divergencia" not in tipos(ev)
+    # depois de uma pausa, começa uma nova tentativa e os erros voltam a contar
+    ev = executar(j, [(74, 1), (76, 1)], t0=j._h[-1].fim + 2.0)
+    assert "divergencia" in tipos(ev)
