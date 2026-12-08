@@ -255,7 +255,22 @@ Até agora há só testes com sinal sintético (experimento E01 e os testes auto
 
 **Metas iniciais propostas:** reconhecimento ≥ 90%, falsa aceitação ≤ 5%, acurácia de nota ≥ 90%, F1 de eventos ≥ 0,85, P95 de latência ≤ 200 ms, no máximo 1 falso evento por minuto de silêncio.
 
-**Experimentos:** (E01) sintéticos e silêncio; (E10) efeito do filtro (sem filtro × IIR × FIR) no mesmo áudio, em `experimentos/e10_filtros.py`; (E02) notas reais; (E03) repetição, legato e pausas; (E04) comparação de métodos de f0; (E05) janela, salto e confirmação; (E06) distância, intensidade e ruído; (E07) erros controlados; (E08) ponta a ponta ao vivo; (E09) pausa e captura interrompida.
+**Experimentos** (em `experimentos/`; tabelas no terminal, CSVs e figuras em `dados/resultados/`, fora do Git). Todos usam as gravações de `dados/brutos/` e, sem elas (ou com `--sinteticos`), sessões sintéticas.
+
+| Exp. | Script | O que mede |
+| --- | --- | --- |
+| E01 | `e01_sinteticos.py` | Estimadores de f0 em senoides e silêncio. |
+| E02 | `e02_notas_reais.py` | Notas detectadas × partitura: acurácia, precisão/revocação/F1, matriz de confusão, afinação em cents. |
+| E03 | `e03_articulacao.py` | Pausas e legato nas gravações; reataque × oscilação do sopro e notas de passagem (sintético controlado). |
+| E04 | `e04_metodos_f0.py` | FFT, FFT interpolada, autocorrelação e YIN no mesmo pipeline. |
+| E05 | `e05_parametros.py` | Janela, salto e confirmação: acerto × falsos eventos × latência. |
+| E06 | `e06_condicoes.py` | Condições anotadas e degradação controlada: atenuação, SNR e saturação. |
+| E07 | `e07_erros.py` | Confusão entre canções, erros de propósito no modo aprender, falsa aceitação simulada. |
+| E08 | `e08_latencia.py` | Latência por etapa (captura, algoritmo, CPU, UDP, quadro) e total estimado. |
+| E09 | `e09_interrupcoes.py` | Pausas, microfone mudo e perda de blocos. |
+| E10 | `e10_filtros.py` | Sem filtro × IIR × FIR no mesmo áudio. |
+
+A acurácia de nota compara com a partitura, não com uma anotação do que foi realmente tocado: erros do executante contam como erros de detecção. Há um único executante humano; vídeos de flauta doce tocados pela caixa de som e regravados (`--executante youtube_<canal>`) entram como executantes adicionais.
 
 ## 7. Plano de trabalho
 
@@ -281,15 +296,15 @@ Até agora há só testes com sinal sintético (experimento E01 e os testes auto
 | 3 | Serviço UDP que publica os eventos do jogo em JSON e recebe comandos | Gabriel | Não | Feito |
 | 4 | Projeto Godot lendo os eventos | Gabriel | Não | Feito |
 | 5 | Arte 3D própria: personagem e cenário modelados no Blender por script | Gabriel | Não | Feito |
-| 6 | Filtro passa-faixa FIR/IIR e medição do efeito na estimativa de f0 | Elder | Não | Filtros feitos; falta medir com gravações |
+| 6 | Filtro passa-faixa FIR/IIR e medição do efeito na estimativa de f0 | Elder | Não | Filtros e E10 prontos; falta rodar com todas as gravações |
 | 7 | Perfil de parâmetros por instrumento (limiares e tolerâncias num só lugar) | Elder | Não | Pendente |
 | 8 | Limiar de silêncio automático e aviso de ganho baixo ou saturado | Elder | Não | Feito (ganho automático) |
-| 9 | Ferramentas de avaliação (reconhecimento, falsa aceitação, F1, matriz de confusão, latência P95) | Elder | Não | Pendente |
-| 10 | Gravar as sessões com a flauta (notas sustentadas, 6 canções, erros, silêncio, fala, ruído) | Gabriel e Elder | Sim | Pendente |
+| 9 | Ferramentas de avaliação (reconhecimento, falsa aceitação, F1, matriz de confusão, latência P95) | Elder | Não | Feito (`experimentos/comum.py`) |
+| 10 | Gravar as sessões com a flauta (6 canções, erros, silêncio, fala, ruído, condições difíceis e vídeos de outros executantes) | Gabriel | Sim | Em andamento |
 | 11 | Calibrar afinação e limiares; conferir erro de oitava e notas rápidas | Elder | Sim | Pendente |
 | 12 | Cena 3D completa, reações das 6 canções, HUD e menu | Gabriel | Não | Feito |
 | 13 | Áudio no jogo: referência do modo Aprender, sons de acerto e erro, microfone mudo durante o som | Gabriel | Não | Feito |
-| 14 | Experimentos E02–E09 e métricas finais, em sessões separadas da calibração | Elder | Sim | Pendente |
+| 14 | Experimentos E02–E09 e métricas finais, em sessões separadas da calibração | Elder | Sim | Scripts prontos; falta rodar com todas as gravações |
 | 15 | Integração da flauta com o jogo e ensaio com o microfone da apresentação | Gabriel e Elder | Sim | Pendente |
 | 16 | Artigo: jogo, interface e arquitetura (Gabriel); fundamentação do PDS, métodos, experimentos, resultados e limitações (Elder); introdução e conclusões (juntos) | Gabriel e Elder | Parcial | Pendente |
 | 17 | README e ficha finais (RAs, créditos) | Gabriel e Elder | Não | Em andamento |
@@ -320,7 +335,7 @@ PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --tipo cancao --alvo ep
 PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --tipo nota --alvo A5 --executante gabriel --segundos 8
 PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --tipo silencio --executante gabriel --condicao "ventilador ligado"
 PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --listar
-PYTHONPATH=src .venv/bin/python experimentos/e10_filtros.py   # compara os filtros nas gravações
+PYTHONPATH=src .venv/bin/python experimentos/rodar_todos.py   # experimentos E02–E10 sobre as gravações
 ```
 
 **Terminal (sem Godot):**
@@ -338,6 +353,6 @@ PYTHONPATH=src .venv/bin/python -m ocarina_beat.cli livre --simular epona_song  
 | --- | --- |
 | `src/ocarina_beat/` | Captura, estimadores de f0, segmentador, reconhecedor, lógica do jogo, sons, serviço UDP e CLI. |
 | `tests/` | Testes automáticos (`pytest`). |
-| `experimentos/` | Experimentos (E01) e gerador do repertório. |
+| `experimentos/` | Experimentos E01–E10 (`comum.py` tem o pipeline e o alinhamento com a partitura), `rodar_todos.py` e gerador do repertório. |
 | `jogo/` | Projeto Godot: cena, personagem, cenário, reações, HUD, menu e a ponte com o Python. |
 | `docs/` | Enunciado e ficha de proposta. |

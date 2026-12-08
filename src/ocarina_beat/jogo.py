@@ -44,11 +44,12 @@ class Jogo:
     def _reiniciar(self):
         self._idx = 0
         self._onsets = []
+        self._aceitas = []  # índices (na lista de notas) das notas aceitas na tentativa
 
     def atualizar(self, notas, t):
         """`notas`: todas as notas até agora (fechadas + em andamento). Devolve os eventos novos."""
         ev = []
-        for n in notas[self._vistas :]:
+        for i_nota, n in enumerate(notas[self._vistas :], start=self._vistas):
             midi = n.midi
             if self.modo == "aprender":
                 # no modo aprender a nota esperada é conhecida: se a tocada estiver dentro da
@@ -59,7 +60,7 @@ class Jogo:
             cents = round((n.midi + n.cents_medio / 100.0 - midi) * 100, 1)
             ev.append(Evento("nota", n.inicio, {"midi": midi, "nome": nome_nota(midi), "cents": cents}))
             if self.modo == "aprender":
-                ev += self._conferir(n)
+                ev += self._conferir(n, notas, i_nota)
         self._vistas = len(notas)
         if self.modo == "livre":
             ev += self._livre(notas, t)
@@ -87,22 +88,29 @@ class Jogo:
         self._reiniciar()
         return ev
 
-    def _conferir(self, n):
+    def _conferir(self, n, todas=None, i_nota=None):
         notas = self.alvo["notes"]
         if not bate(n, notas[self._idx]["midi"]):
             ev = self._divergir(n, "nota")
             # a nota errada pode ser o começo de uma nova tentativa
-            return [ev] + (self._conferir(n) if bate(n, notas[0]["midi"]) else [])
+            return [ev] + (self._conferir(n, todas, i_nota) if bate(n, notas[0]["midi"]) else [])
         k = len(self._onsets)  # notas já aceitas; esta é a de índice k
         if k >= 2:
             # o intervalo que acabou de fechar precisa respeitar a relação com cada um dos anteriores
             ioi = np.diff(self._onsets)
             tocado = n.inicio - self._onsets[-1]
             e_novo = notas[k - 1]["beats"]
-            if not all(relacao_ok(tocado, t, e_novo, notas[i]["beats"]) for i, t in enumerate(ioi)):
+            ok_ioi = all(relacao_ok(tocado, t, e_novo, notas[i]["beats"]) for i, t in enumerate(ioi))
+            # ou pela duração do som das notas (quem pausa para trocar os dedos marca o ritmo assim)
+            ok_dur = False
+            if todas is not None and len(self._aceitas) == k:
+                durs = [todas[j].duracao for j in self._aceitas]
+                ok_dur = all(relacao_ok(durs[-1], d, e_novo, notas[i]["beats"]) for i, d in enumerate(durs[:-1]))
+            if not (ok_ioi or ok_dur):
                 escala = ioi.sum() / sum(a["beats"] for a in notas[: k - 1])  # s/batida, só para a mensagem
                 return [self._divergir(n, "ritmo", esperado_s=round(e_novo * escala, 2), tocado_s=round(float(tocado), 2))]
         self._onsets.append(n.inicio)
+        self._aceitas.append(i_nota)
         self._idx += 1
         if self._idx == len(notas):
             self.aprendidas.add(self.alvo["id"])

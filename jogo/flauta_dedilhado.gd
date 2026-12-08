@@ -1,22 +1,36 @@
 extends Panel
 ## Guia da flauta doce soprano germânica. Cada coluna representa T, 1, 2, 3, 4, 5, 6, 7.
-## Os dois furinhos de cada par recebem sempre a posição do mesmo dedo.
+## Nos furos duplos (6 e 7), 0,5 tampa só o furinho maior; no polegar, 0,5 é o polegar entreaberto.
+## Posições conferidas com a tabela em vídeo que o Gabriel testou: o jogo reconheceu todas.
 
 const DEDILHADO := {
+	# oitava grave (polegar tampado)
 	"C5":  [1, 1, 1, 1, 1, 1, 1, 1],
+	"C#5": [1, 1, 1, 1, 1, 1, 1, 0.5],
 	"D5":  [1, 1, 1, 1, 1, 1, 1, 0],
+	"D#5": [1, 1, 1, 1, 1, 1, 0.5, 0],
 	"E5":  [1, 1, 1, 1, 1, 1, 0, 0],
 	"F5":  [1, 1, 1, 1, 1, 0, 0, 0],
+	"F#5": [1, 1, 1, 1, 0, 1, 1, 1],
 	"G5":  [1, 1, 1, 1, 0, 0, 0, 0],
+	"G#5": [1, 1, 1, 0, 1, 1, 0.5, 0],
 	"A5":  [1, 1, 1, 0, 0, 0, 0, 0],
+	"A#5": [1, 1, 0, 1, 1, 0, 0, 0],
 	"B5":  [1, 1, 0, 0, 0, 0, 0, 0],
+	# oitava aguda
 	"C6":  [1, 0, 1, 0, 0, 0, 0, 0],
 	"C#6": [0, 1, 1, 0, 0, 0, 0, 0],
 	"D6":  [0, 0, 1, 0, 0, 0, 0, 0],
+	"D#6": [0, 0, 1, 1, 1, 1, 1, 0],
 	"E6":  [0.5, 1, 1, 1, 1, 1, 0, 0],
 	"F6":  [0.5, 1, 1, 1, 1, 0, 0, 0],
+	"F#6": [0.5, 1, 1, 1, 0, 1, 0, 1],
 	"G6":  [0.5, 1, 1, 1, 0, 0, 0, 0],
+	"G#6": [0.5, 1, 1, 1, 0, 1, 1, 1],
 	"A6":  [0.5, 1, 1, 0, 0, 0, 0, 0],
+	"A#6": [0.5, 1, 1, 0, 1, 1, 1, 0],
+	"B6":  [0.5, 1, 1, 0, 1, 1, 0, 0],
+	"C7":  [0.5, 1, 0, 0, 1, 1, 0, 0],
 }
 const ABERTOS := [0, 0, 0, 0, 0, 0, 0, 0]
 const TAMANHO := Vector2(212, 452)
@@ -102,8 +116,9 @@ func _draw() -> void:
 		if i < 5:
 			_furo(centro, 6.5 if i != 4 else 5.5, _cobertura[i + 1])
 		else:
-			_furo(centro + Vector2(-5, 0), 5.3, _cobertura[i + 1])
-			_furo(centro + Vector2(7, 0), 3.5, _cobertura[i + 1])
+			# par de furinhos: o maior tampa primeiro (0,5 = só ele), o menor completa (1)
+			_furo(centro + Vector2(-5, 0), 5.3, minf(1, 2 * _cobertura[i + 1]))
+			_furo(centro + Vector2(7, 0), 3.5, maxf(0, 2 * _cobertura[i + 1] - 1))
 		draw_string(fonte, centro + Vector2(30, 5), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CREME)
 
 	draw_line(Vector2(20, 415), Vector2(TAMANHO.x - 20, 415), Color(CREME, 0.20))
@@ -112,6 +127,10 @@ func _draw() -> void:
 	elif DEDILHADO[_nome][0] == 0.5:
 		_furo(Vector2(35, 433), 5, 0.5)
 		draw_string(fonte, Vector2(48, 438), "Polegar entreaberto", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CREME)
+	elif 0.5 in DEDILHADO[_nome].slice(6):
+		_furo(Vector2(30, 433), 4, 1)
+		_furo(Vector2(39, 433), 2.6, 0)
+		draw_string(fonte, Vector2(48, 438), "Par: só o furo maior", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CREME)
 	else:
 		_furo(Vector2(33, 433), 5, 0)
 		draw_string(fonte, Vector2(45, 438), "aberto", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CREME)

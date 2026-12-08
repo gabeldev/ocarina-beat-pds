@@ -8,7 +8,8 @@ Regras (todas em quadros de `hop` amostras):
 - histerese de afinação: enquanto o desvio em relação à nota atual for de até `histerese`
   semitons (0,6 = 60 cents), o quadro continua na mesma nota. Assim um sopro forte que leva
   a nota para a fronteira (ex.: Dó5 +48 cents) não a parte em Dó/Dó♯;
-- notas repetidas (mesma altura) são separadas por uma queda de RMS: se o RMS cai
+- notas repetidas (mesma altura) são separadas por uma queda de RMS (~20 dB, como um "tu" na
+  língua; a oscilação do sopro numa nota longa não basta): se o RMS cai
   abaixo de `queda` x o pico da nota e depois volta a subir acima de `retorno` x o pico,
   começa uma nova nota (reataque). A queda vale mesmo sem f0.
 
@@ -69,7 +70,7 @@ class Segmentador:
     Cada quadro cobre [t - hop/2, t + hop/2]; início e fim da nota seguem essa convenção.
     """
 
-    def __init__(self, hop_s, min_quadros=3, min_silencio=2, queda=0.35, retorno=0.6, histerese=0.6,
+    def __init__(self, hop_s, min_quadros=3, min_silencio=2, queda=0.1, retorno=0.6, histerese=0.6,
                  min_quadros_transicao=8):
         self.hop_s, self.min_quadros, self.min_silencio = hop_s, min_quadros, min_silencio
         self.min_quadros_transicao = min_quadros_transicao
@@ -99,6 +100,12 @@ class Segmentador:
         a, self._atual = self._atual, None
         if a and len(a["frames"]) >= self.min_quadros:
             nota = self._nota(a)
+            ant = self.notas[-1] if self.notas else None
+            if (ant and len(a["frames"]) < QUADROS_PARA_DIVULGAR and ant.midi == nota.midi
+                    and nota.inicio - ant.fim < 0.1):
+                # re-articulação falsa (oscilação do sopro no fim da nota): junta à nota anterior
+                ant.fim = nota.fim
+                return None
             self.notas.append(nota)
             return nota
         return None

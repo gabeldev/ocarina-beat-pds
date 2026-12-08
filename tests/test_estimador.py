@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from ocarina_beat.estimador import METODOS
+from ocarina_beat.estimador import METODOS, f0_fft
 from ocarina_beat.notas import cents, midi_para_freq
 
 FS, N = 48000, 2048
@@ -49,3 +49,13 @@ def test_sem_erro_de_oitava_em_senoide_limpa(metodo):
         f = midi_para_freq(k)
         f0, _ = METODOS[metodo](senoide(f), FS, FMIN, FMAX)
         assert abs(cents(f0, f)) < 100
+
+
+def test_fft_interpolada_nao_extrapola_na_borda_da_faixa():
+    # tom forte logo abaixo de fmin: o maior bin da faixa é a borda, que não é um máximo local;
+    # a parábola não pode extrapolar para fora (já gerou f0 negativo com fala)
+    fs, n = 48000, 2048
+    t = np.arange(n) / fs
+    x = np.sin(2 * np.pi * 440 * t) + 0.05 * np.random.default_rng(0).standard_normal(n)
+    f0, _ = f0_fft(x, fs, 480, 2400)
+    assert f0 is None or 480 - fs / n <= f0 <= 2400 + fs / n

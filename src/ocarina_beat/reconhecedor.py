@@ -93,7 +93,11 @@ def reconhecer(notas, repertorio):
             if not all(bate(t, m) for t, m in zip(trecho, midis)):
                 continue
             e = _erro_ritmo(trecho, beats)
-            if e is None or not ritmo_ok(np.diff([x.inicio for x in trecho]), beats[:-1]):
+            # ritmo pela estrutura, medido pelo intervalo entre ataques (quem toca ligado) OU pela
+            # duração das notas (iniciante que pausa para trocar os dedos e marca o ritmo pelo som)
+            ioi = np.diff([x.inicio for x in trecho])
+            duracoes = [x.duracao for x in trecho[:-1]]
+            if e is None or not (ritmo_ok(ioi, beats[:-1]) or ritmo_ok(duracoes, beats[:-1])):
                 continue
             if melhor is None or e < melhor.erro_ritmo:
                 melhor = Resultado(c["id"], c["nome"], e, trecho[0].inicio, trecho[-1].fim)

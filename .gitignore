@@ -34,3 +34,6 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# Resultados dos experimentos: gerados a partir das gravações locais (rodar experimentos/rodar_todos.py)
+dados/resultados/

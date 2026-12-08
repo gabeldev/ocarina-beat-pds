@@ -42,8 +42,9 @@ def f0_fft(x, fs, fmin, fmax, interpolar=True, limiar_rms=LIMIAR_RMS, limiar_con
         return None, 0.0
     k = lo + int(np.argmax(mag[lo : hi + 1]))
     delta = 0.0
-    if interpolar:
-        # parábola sobre o log da magnitude (a janela de Hann é ~gaussiana em dB)
+    if interpolar and mag[k] >= mag[k - 1] and mag[k] >= mag[k + 1]:
+        # parábola sobre o log da magnitude (a janela de Hann é ~gaussiana em dB); só num pico
+        # local: na borda da faixa, com o vizinho de fora maior, a parábola extrapolaria
         a, b, c = np.log(mag[k - 1 : k + 2] + 1e-12)
         delta = _pico_parabolico(a, b, c)
     conf = float(mag[k] / (mag[lo : hi + 1].mean() + 1e-12))

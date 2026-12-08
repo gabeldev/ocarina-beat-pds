@@ -11,6 +11,7 @@ from .segmentador import Segmentador, medir_quadro
 
 MARGEM_RUIDO_DB = 10.0  # o tom precisa ficar pelo menos isso acima do ruído de fundo
 QUADROS_PARA_PISO = 10  # quadros sem tom antes de confiar na estimativa do ruído
+SILENCIO_DIGITAL = 1e-4  # RMS (-80 dBFS) abaixo do que um microfone real capta: é o mudo do servidor, não entra no piso
 
 
 class Processador:
@@ -40,6 +41,8 @@ class Processador:
 
     def _ajustar_por_ruido(self, q):
         db = 20 * np.log10(max(q.rms, 1e-9))
+        if q.rms < SILENCIO_DIGITAL:
+            return q  # zeros do mudo (som do jogo tocando): não dizem nada sobre o ruído da sala
         if q.midi is None:
             # quadro sem tom: atualiza o piso (sobe devagar, desce rápido, para não "aprender" notas)
             if self.piso_db is None:

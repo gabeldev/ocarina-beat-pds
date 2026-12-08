@@ -123,3 +123,9 @@ def test_nota_em_andamento_so_aparece_depois_do_ataque():
     for q in Q([85.7] * 3, hop=0.0107):
         s.alimentar(q)
     assert s.atual is not None and s.atual.midi == 86
+
+
+def test_sopro_oscilando_na_nota_longa_nao_vira_reataque():
+    # gravação real (Lá5 longo da Zelda's Lullaby): o sopro cai ~12 dB e volta, sem parar o som
+    rms = [0.13] * 10 + [0.06, 0.04, 0.031, 0.04, 0.06] + [0.11] * 10
+    assert [x.midi for x in segmentar(Q([81] * 25, rms), 0.1)] == [81]
