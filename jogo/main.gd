@@ -249,6 +249,7 @@ func _cancao(id: String) -> Dictionary:
 
 func _ao_cancoes(d: Dictionary) -> void:
 	_cancoes = d.lista
+	print("Canções recebidas: %d" % _cancoes.size())
 	menu.definir_cancoes(_cancoes)
 	hud.ajuda("ESC menu · R ouvir de novo · T afinador")
 	_atualizar_modo()
@@ -256,6 +257,9 @@ func _ao_cancoes(d: Dictionary) -> void:
 
 func _ao_estado(d: Dictionary) -> void:
 	_conectado = true
+	if _cancoes.is_empty():
+		# o serviço aberto pelo jogo anuncia o estado ao subir, antes de ter visto o pedido da lista
+		Ponte.enviar("cancoes")
 	_microfone_ativo = d.get("microfone", false)
 	if _em_jogo and _fora_de_sincronia(d) and Time.get_ticks_msec() - _ultima_ressinc_ms >= INTERVALO_RESSINC_MS:
 		_ultima_ressinc_ms = Time.get_ticks_msec()
