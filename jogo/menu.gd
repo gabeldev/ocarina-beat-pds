@@ -162,7 +162,7 @@ func definir_dificuldade(eh_facil: bool) -> void:
 
 
 func _texto_dificuldade() -> String:
-	return "Dificuldade: " + ("Fácil (a melodia em qualquer tom)" if facil else "Difícil (as notas certas)")
+	return "Dificuldade: " + ("Fácil (qualquer tom: cante, assobie, toque)" if facil else "Difícil (a música inteira, notas certas)")
 
 
 func _trocar_dificuldade() -> void:

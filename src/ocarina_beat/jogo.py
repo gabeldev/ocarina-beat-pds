@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .notas import dobrar_oitava, nome_nota
-from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, TOL_AFINACAO, TOL_RELATIVA, altura, bate, passagem, reconhecer, relacao_ok
+from .reconhecedor import (EXIGIR_RITMO, MAX_PULOS, TOL_AFINACAO, TOL_RELATIVA, altura, bate, desvio_relativo, passagem,
+                           reconhecer, relacao_ok)
 
 REPETIR_APOS_S = 8.0  # modo livre: a mesma canção só é reconhecida de novo depois disso
 CONTINUACAO_S = 1.0  # aprender: depois de completar, notas emendadas (pausa menor) são o resto da canção
@@ -45,7 +46,7 @@ class Evento:
 
 class Jogo:
     def __init__(self, repertorio, modo="livre", alvo=None, exigir_ritmo=EXIGIR_RITMO, oitava_livre=False,
-                 dificuldade="dificil"):
+                 dificuldade="dificil", cancao_inteira=False):
         # fácil: só o desenho da melodia (intervalos) importa, em qualquer tom e oitava;
         # difícil: as notas certas (com `oitava_livre`, em qualquer oitava)
         self.relativo = dificuldade == "facil"
@@ -53,6 +54,8 @@ class Jogo:
         # sem oitava, as canções são comparadas dobradas na mesma oitava que as notas tocadas
         self.oitava_livre = oitava_livre
         repertorio = [sem_oitava(c) for c in repertorio] if oitava_livre else repertorio
+        if cancao_inteira:  # difícil no jogo: a música inteira, não só as notas que a identificam
+            repertorio = [{**c, "reconhecer_primeiras": len(c["notes"])} for c in repertorio]
         self.rep = repertorio
         self._notas_rep = sorted({a["midi"] for c in repertorio for a in c["notes"]})  # para mostrar o nome
         self.modo = modo
@@ -133,8 +136,11 @@ class Jogo:
         notas = self.alvo["notes"]
         if self.relativo and self._idx == 0:
             self._desloc = altura(n) - notas[0]["midi"]  # fácil: a primeira nota escolhe o tom
-        tol = TOL_RELATIVA if self.relativo and self._idx > 0 else TOL_AFINACAO
-        if not bate(n, self._esperada(self._idx), tol):
+        if self.relativo:  # fácil: o desenho da melodia, com a nota em qualquer oitava
+            certa = self._idx == 0 or abs(desvio_relativo(n, notas[self._idx]["midi"], self._desloc) - self._desloc) <= TOL_RELATIVA
+        else:
+            certa = bate(n, self._esperada(self._idx))
+        if not certa:
             if (self._idx > 0 and self._pulos < MAX_PULOS
                     and passagem(n, self._esperada(self._idx - 1), self._esperada(self._idx), usar_duracao=False)):
                 self._pulos += 1  # nota de passagem (troca de dedos, nota anterior derivando): ignora
@@ -158,7 +164,7 @@ class Jogo:
                 escala = ioi.sum() / sum(a["beats"] for a in notas[: k - 1])  # s/batida, só para a mensagem
                 return [self._divergir(n, "ritmo", esperado_s=round(e_novo * escala, 2), tocado_s=round(float(tocado), 2))]
         if self.relativo:  # o tom é refeito a cada nota aceita: a média dos desvios
-            self._desvios.append(altura(n) - notas[self._idx]["midi"])
+            self._desvios.append(desvio_relativo(n, notas[self._idx]["midi"], self._desloc))
             self._desloc = sum(self._desvios) / len(self._desvios)
         self._onsets.append(n.inicio)
         self._aceitas.append(i_nota)

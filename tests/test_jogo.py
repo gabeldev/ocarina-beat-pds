@@ -369,3 +369,50 @@ def test_facil_aprender_intervalo_errado_diverge():
     assert "divergencia" in tipos(ev) and "completa" not in tipos(ev)
     j = Jogo([CANCAO], "aprender", "teste", dificuldade="facil")
     assert "completa" in tipos(executar(j, [(m + 3, 1) for m in base]))
+
+
+def test_cancao_inteira_exige_todas_as_notas():
+    # difícil no jogo: o trecho que identifica a canção (4 notas) não basta, só a música inteira (5)
+    j = Jogo([CANCAO], "livre", cancao_inteira=True)
+    notas = [(m["midi"], m["beats"]) for m in CANCAO["notes"]]
+    resto = 1.0 + 0.5 * sum(b for _, b in notas[:4])  # a 5ª nota continua de onde a 4ª parou
+    assert "reconhecida" not in tipos(executar(j, notas[:4]))
+    assert "reconhecida" in tipos(executar(j, notas[4:], t0=resto))
+    j = Jogo([CANCAO], "aprender", "teste", cancao_inteira=True)
+    assert "completa" not in tipos(executar(j, notas[:4]))
+    assert "completa" in tipos(executar(j, notas[4:], t0=resto))
+
+
+def _cantar(c, desloc, rng, bpm=90):
+    """Voz sintética em legato: pulsos glotais, formante da vogal "a", deslize entre notas e vibrato."""
+    from scipy.signal import lfilter
+
+    seg = 60 / bpm
+    m = np.concatenate([np.full(int(n["beats"] * seg * FS), n["midi"] + desloc) for n in c["notes"]])
+    w = int(0.06 * FS)
+    m = np.convolve(np.pad(m, (w, w), mode="edge"), np.ones(w) / w, "same")[w:-w]
+    t = np.arange(len(m)) / FS
+    m = m + 0.4 * np.sin(2 * np.pi * 5.5 * t)
+    fase = np.cumsum(440 * 2 ** ((m - 69) / 12)) / FS % 1.0
+    pulso = (fase < 0.4) * np.sin(np.pi * fase / 0.4) ** 2
+    x = lfilter([1], [1, -0.97], np.diff(np.concatenate([[0], pulso])))
+    r, th = np.exp(-np.pi * 80 / FS), 2 * np.pi * 700 / FS
+    x = lfilter([1 - r], [1, -2 * r * np.cos(th), r * r], x)
+    return 0.3 * x / np.abs(x).max() + 0.003 * rng.standard_normal(len(x))
+
+
+def test_facil_reconhece_cantando_com_voz_grave():
+    # voz masculina (Ré4 a Lá3, ~130–300 Hz): no fácil o passa-faixa desce a 80 Hz e a busca se abre
+    from ocarina_beat.instrumento import BANDA_FACIL
+
+    rep = carregar_repertorio(REP)
+    c = next(c for c in rep if c["id"] == "epona_song")
+    x = np.concatenate([np.zeros(FS // 2), _cantar(c, -24, np.random.default_rng(3)), np.zeros(FS)])
+    for modo, alvo, esperado in (("livre", None, "reconhecida"), ("aprender", c["id"], "completa")):
+        p, j, ev = Processador(FS, faixa_larga=True, banda=BANDA_FACIL), Jogo(rep, modo, alvo, dificuldade="facil"), []
+        for i in range(0, len(x), 512):
+            p.alimentar(x[i : i + 512])
+            ev += j.atualizar(p.notas, p.tempo)
+        p.finalizar()
+        ev += j.atualizar(p.notas, p.tempo)
+        assert esperado in tipos(ev), modo

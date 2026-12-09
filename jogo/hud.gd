@@ -339,8 +339,9 @@ func _desenhar_sequencia() -> void:
 			cor = Color(AMBAR, 0.95)
 		var chip := PanelContainer.new()
 		var st := _caixa(cor, 12)
-		st.content_margin_left = 12
-		st.content_margin_right = 12
+		var longa := _seq.size() > 8  # a música inteira (até 17 notas) precisa caber numa linha
+		st.content_margin_left = 6 if longa else 12
+		st.content_margin_right = 6 if longa else 12
 		st.content_margin_top = 4
 		st.content_margin_bottom = 4
 		if proxima:
@@ -350,7 +351,7 @@ func _desenhar_sequencia() -> void:
 		var txt_cor := CREME if (feita or proxima or not _exibe_cancao) else Color(CREME, 0.55)
 		if soando:
 			txt_cor = Color("1B2433")
-		chip.add_child(_rotulo(_solfejo(_seq[i]), 18, txt_cor))
+		chip.add_child(_rotulo(_solfejo(_seq[i]), 14 if longa else 18, txt_cor))
 		_linha_seq.add_child(chip)
 
 

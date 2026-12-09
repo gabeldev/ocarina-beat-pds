@@ -31,3 +31,9 @@ PADRAO = "flauta"
 # entrar ruído grave e derrubou o reconhecimento das gravações (E11); sem a fundamental de uma nota
 # grave, a YIN ainda acha o período pelos harmônicos, ou acerta a classe da nota uma oitava acima.
 FMIN_LIVRE, FMAX_LIVRE = 80.0, 4000.0
+
+# Dificuldade fácil (qualquer instrumento e a voz): o passa-faixa desce a 80 Hz para manter a
+# fundamental da voz masculina (~100–300 Hz). Com corte tão baixo, o FIR precisa de 1023 coeficientes
+# (transição ~155 Hz, atraso 10,6 ms). Na voz sintética, 23/24 canções contra 16/24 com o filtro da
+# flauta; na flauta real, 35/40 contra 37/40 (E12), por isso o difícil mantém o filtro da flauta.
+BANDA_FACIL = (80.0, 5000.0, 1023)

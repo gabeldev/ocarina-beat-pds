@@ -25,6 +25,7 @@ sys.path.insert(0, str(RAIZ / "src"))
 from ocarina_beat import audio  # noqa: E402
 from ocarina_beat.jogo import Jogo  # noqa: E402
 from ocarina_beat.motor import Processador  # noqa: E402
+from ocarina_beat.instrumento import BANDA_FACIL  # noqa: E402
 from ocarina_beat.notas import nome_nota  # noqa: E402
 from ocarina_beat.reconhecedor import bate, carregar_repertorio  # noqa: E402
 
@@ -124,11 +125,13 @@ class Execucao:
 
 
 def processar(x, fs, rep, modo="livre", alvo=None, bloco=BLOCO, exigir_ritmo=None, oitava_livre=False,
-              dificuldade="dificil", **kw):
+              dificuldade="dificil", cancao_inteira=False, **kw):
     """Roda o pipeline do jogo bloco a bloco, como ao vivo. `kw` vai para o Processador."""
     facil = dificuldade == "facil"
+    if facil:
+        kw.setdefault("banda", BANDA_FACIL)
     p = Processador(fs, oitava_livre=oitava_livre and not facil, faixa_larga=facil, **kw)
-    jkw = {"oitava_livre": oitava_livre, "dificuldade": dificuldade}
+    jkw = {"oitava_livre": oitava_livre, "dificuldade": dificuldade, "cancao_inteira": cancao_inteira}
     if exigir_ritmo is not None:
         jkw["exigir_ritmo"] = exigir_ritmo
     j = Jogo(rep, modo, alvo, **jkw) if rep else None

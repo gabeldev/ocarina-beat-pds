@@ -115,8 +115,12 @@ def test_ouvir_toca_referencia_e_marca_as_notas(ambiente):
     inicio = [m for m in msgs if m["tipo"] == "audio_inicio"]
     assert inicio and inicio[0]["som"] == "referencia"
     refs = [m for m in msgs if m["tipo"] == "referencia"]
-    assert [m["indice"] for m in refs] == [0, 1, 2, 3] and refs[0]["nome"] == "D5"  # só o trecho (4 notas)
+    assert [m["indice"] for m in refs] == [0, 1, 2, 3, 4] and refs[0]["nome"] == "D5"  # difícil: a música inteira
     assert len(s.tocados) == 1
+    comandar(s, cmd="dificuldade", nivel="facil")
+    comandar(s, cmd="ouvir", id="teste", bpm=240)
+    msgs = coletar(o, lambda m: m["tipo"] == "audio_fim")
+    assert [m["indice"] for m in msgs if m["tipo"] == "referencia"] == [0, 1, 2, 3]  # fácil: só o trecho
 
 
 def test_livre_toca_a_cancao_reconhecida(ambiente):

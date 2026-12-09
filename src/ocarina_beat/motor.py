@@ -17,7 +17,7 @@ SILENCIO_DIGITAL = 1e-4  # RMS (-80 dBFS) abaixo do que um microfone real capta:
 
 class Processador:
     def __init__(self, fs, instrumento=PADRAO, metodo="yin", janela=2048, hop=512, limiar_adaptativo=True,
-                 filtro="fir", oitava_livre=False, faixa_larga=False, **kw_segmentador):
+                 filtro="fir", oitava_livre=False, faixa_larga=False, banda=None, **kw_segmentador):
         ins = INSTRUMENTOS[instrumento]
         self.fs, self.janela, self.hop = fs, janela, hop
         self.oitava_livre = oitava_livre  # só a classe da nota importa (assobio, outros instrumentos)
@@ -26,7 +26,8 @@ class Processador:
         self.estimador = METODOS[metodo]
         self.segmentador = Segmentador(hop / fs, **kw_segmentador)
         # pré-filtragem passa-faixa (None, "iir" ou "fir"), aplicada a cada bloco antes do enquadramento
-        self.filtro = FiltroFluxo(projetar(filtro, fs)) if filtro else None
+        # `banda`: (f_baixa, f_alta, coeficientes) para outro passa-faixa (o fácil desce até a voz grave)
+        self.filtro = FiltroFluxo(projetar(filtro, fs, *banda[:2], taps=banda[2]) if banda else projetar(filtro, fs)) if filtro else None
         self.quadros = []
         self._buf = np.zeros(0)
         self._n0 = 0  # índice global da primeira amostra de _buf

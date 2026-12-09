@@ -33,6 +33,14 @@ def altura(nota):
     return nota.midi + nota.cents_medio / 100.0
 
 
+def desvio_relativo(nota, midi_esperado, ref=0.0):
+    """Modo fácil: desvio da nota em relação à esperada, na oitava mais perto de `ref` (o deslocamento
+    atual). A voz e o assobio pulam de oitava, e a voz grave perde a fundamental no passa-faixa e sai
+    uma oitava acima; no fácil o que importa é o desenho da melodia, não a oitava de cada nota."""
+    d = altura(nota) - midi_esperado
+    return d - 12.0 * round((d - ref) / 12.0)
+
+
 def bate(nota, midi_esperado, tol=TOL_AFINACAO):
     """A nota tocada corresponde à esperada? Compara com a nota esperada, não com o arredondamento,
     para tolerar notas que saem altas ou baixas (ex.: Dó grave da flauta doce ~40 cents alto)."""
@@ -61,21 +69,24 @@ def passagem(nota, anterior, proxima, usar_duracao=True):
     return any(abs(h - (m + d)) <= TOL_AFINACAO for m in (anterior, proxima) for d in (-12, 12))  # oitava
 
 
-def _casar(notas, i, midis, relativo=False):
+def _casar(notas, i, midis, relativo=False, oitava_livre=False):
     """Índices das notas que casam com `midis` a partir de notas[i], pulando passagens; ou None.
 
     `relativo` (modo fácil): a canção é transposta para começar na altura de notas[i], de modo que
     só os intervalos entre as notas (o desenho da melodia) importam, em qualquer tom e oitava."""
     if relativo:
         desloc = altura(notas[i]) - midis[0]
-        idx = _casar(notas, i, [m + desloc for m in midis])
+        idx = _casar(notas, i, [m + desloc for m in midis], oitava_livre=True)
         if idx is None:
             return None
         # o tom de quem toca é a média dos desvios (a 1ª nota sozinha pode ser um ataque desafinado)
-        desvios = [altura(notas[j]) - m for j, m in zip(idx, midis)]
+        desvios = [desvio_relativo(notas[j], m, desloc) for j, m in zip(idx, midis)]
         media = sum(desvios) / len(desvios)
         return idx if all(abs(d - media) <= TOL_RELATIVA for d in desvios) else None
-    conta = lambda nota, m: bate(nota, m) and nota.duracao >= MIN_NOTA_S
+    if oitava_livre:  # (fácil, já transposto) a nota vale em qualquer oitava
+        conta = lambda nota, m: abs(desvio_relativo(nota, m)) <= TOL_AFINACAO and nota.duracao >= MIN_NOTA_S
+    else:
+        conta = lambda nota, m: bate(nota, m) and nota.duracao >= MIN_NOTA_S
     if not conta(notas[i], midis[0]):
         return None
     idx, j = [i], i + 1

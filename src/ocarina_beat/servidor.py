@@ -17,7 +17,7 @@ import numpy as np
 
 from . import audio, fontes
 from .ganho import ControleGanho
-from .instrumento import INSTRUMENTOS, PADRAO
+from .instrumento import BANDA_FACIL, INSTRUMENTOS, PADRAO
 from .jogo import Jogo, trecho
 from .reconhecedor import EXIGIR_RITMO
 from .motor import Processador
@@ -114,14 +114,15 @@ class Servidor:
     # --- comandos ---
     def _jogo(self, modo, alvo=None):
         j = Jogo(self.rep, modo, alvo, exigir_ritmo=self.ritmo, oitava_livre=self.oitava_livre,
-                 dificuldade=self.dificuldade)
+                 dificuldade=self.dificuldade, cancao_inteira=self.dificuldade == "dificil")
         if getattr(self, "jogo", None) is not None:
             j.aprendidas |= self.jogo.aprendidas  # trocar de modo ou de entrada não apaga o que foi aprendido
         return j
 
     def _processador(self, fs):
         facil = self.dificuldade == "facil"
-        return Processador(fs, self.instrumento, oitava_livre=self.oitava_livre and not facil, faixa_larga=facil)
+        return Processador(fs, self.instrumento, oitava_livre=self.oitava_livre and not facil, faixa_larga=facil,
+                           banda=BANDA_FACIL if facil else None)
 
     def _novo_jogo(self, modo, alvo=None):
         self.modo, self.alvo = modo, alvo
@@ -177,7 +178,8 @@ class Servidor:
                 c = self.por_id.get(msg.get("id") or self.alvo)
                 if c is None:
                     return self.enviar("erro", mensagem=f"canção desconhecida: {msg.get('id')!r}")
-                self._tocar_cancao(trecho(c), "referencia", msg.get("bpm", 100))  # o trecho que o jogador vai tocar
+                # o que o jogador vai tocar: a música inteira no difícil, o trecho que a identifica no fácil
+                self._tocar_cancao(c if self.dificuldade == "dificil" else trecho(c), "referencia", msg.get("bpm", 100))
             elif cmd == "ritmo":
                 self.ritmo = self.jogo.exigir_ritmo = bool(msg.get("ativo", True))
                 self.estado()

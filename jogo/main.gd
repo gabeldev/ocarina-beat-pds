@@ -119,6 +119,7 @@ func _modo_leve() -> void:
 func _trocar_dificuldade(facil: bool) -> void:
 	Ponte.enviar("dificuldade", {"nivel": "facil" if facil else "dificil"})
 	hud.definir_facil(facil)
+	_atualizar_modo()  # a sequência mostrada muda (música inteira ou só o trecho)
 
 
 func _trocar_oitava(livre: bool) -> void:
@@ -324,7 +325,8 @@ func _atualizar_modo() -> void:
 	var c := _cancao(_alvo)
 	if _modo == "aprender" and not c.is_empty():
 		hud.titulo("Aprender · %s" % c.nome)
-		hud.sequencia(c.notas.slice(0, int(c.reconhecer_primeiras)))  # o trecho que identifica a canção
+		# difícil: a música inteira; fácil: o trecho que identifica a canção
+		hud.sequencia(c.notas if not menu.facil else c.notas.slice(0, int(c.reconhecer_primeiras)))
 	else:
 		hud.titulo("Tocar livre")
 		hud.sequencia([])
