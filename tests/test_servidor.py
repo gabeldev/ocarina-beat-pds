@@ -158,10 +158,13 @@ def microfone_falso(monkeypatch):
     """Microfone que entrega silêncio sem parar (ou falha depois de `falhar_apos` blocos)."""
     import numpy as np
 
-    estado = {"aberturas": 0, "falhar_apos": None}
+    from ocarina_beat.fontes import MicrofoneParado
 
-    def microfone(dispositivo=None):
+    estado = {"aberturas": 0, "falhar_apos": None, "travar_apos": None}
+
+    def microfone(dispositivo=None, sem_bloquear=False):
         estado["aberturas"] += 1
+        abertura = estado["aberturas"]
 
         def gerar():
             n = 0
@@ -169,8 +172,10 @@ def microfone_falso(monkeypatch):
                 n += 1
                 if estado["falhar_apos"] is not None and n > estado["falhar_apos"]:
                     raise OSError("microfone desconectado")
+                if abertura == 1 and estado["travar_apos"] is not None and n > estado["travar_apos"]:
+                    raise MicrofoneParado("o microfone parou de enviar áudio")  # só a primeira abertura trava
                 time.sleep(0.002)
-                yield np.zeros(512, dtype=np.float32)
+                yield None if n % 3 == 0 else np.zeros(512, dtype=np.float32)  # às vezes ainda sem bloco
 
         return 48000, gerar(), None
 
@@ -211,6 +216,17 @@ def test_falha_do_microfone_nao_derruba_o_servico(ambiente, microfone_falso):
     comandar(s, cmd="estado")
     est = coletar(o, lambda m: m["tipo"] == "estado")[-1]
     assert est["ouvindo"] is False and est["microfone"] is False
+
+
+def test_microfone_travado_e_reaberto(ambiente, microfone_falso):
+    s, o = ambiente
+    microfone_falso["travar_apos"] = 20
+    comandar(s, cmd="microfone")
+    coletar(o, lambda m: False, limite_s=0.5)
+    assert microfone_falso["aberturas"] == 2
+    comandar(s, cmd="estado")
+    est = coletar(o, lambda m: m["tipo"] == "estado")[-1]
+    assert est["ouvindo"] is True and est["microfone"] is True
 
 
 def test_comando_oitava_livre(ambiente):

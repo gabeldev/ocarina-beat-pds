@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .notas import dobrar_oitava, nome_nota
-from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, bate, passagem, reconhecer, relacao_ok
+from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, altura, bate, passagem, reconhecer, relacao_ok
 
 REPETIR_APOS_S = 8.0  # modo livre: a mesma canção só é reconhecida de novo depois disso
 CONTINUACAO_S = 1.0  # aprender: depois de completar, notas emendadas (pausa menor) são o resto da canção
@@ -49,6 +49,7 @@ class Jogo:
         self.oitava_livre = oitava_livre
         repertorio = [sem_oitava(c) for c in repertorio] if oitava_livre else repertorio
         self.rep = repertorio
+        self._notas_rep = sorted({a["midi"] for c in repertorio for a in c["notes"]})  # para mostrar o nome
         self.modo = modo
         self.exigir_ritmo = exigir_ritmo  # False: só as notas decidem (livre e aprender)
         # o aprender ensina o mesmo trecho que o livre reconhece (as `reconhecer_primeiras` notas)
@@ -77,6 +78,12 @@ class Jogo:
                 esperado = self.alvo["notes"][self._idx]["midi"]
                 if bate(n, esperado):
                     midi = esperado
+            else:
+                # no modo livre vale o mesmo com a nota mais próxima do repertório: o assobio raramente
+                # está afinado em Lá 440, e um Ré aceito pelo reconhecedor não deve aparecer como Ré#
+                perto = min(self._notas_rep, key=lambda m: abs(altura(n) - m), default=None)
+                if perto is not None and bate(n, perto):
+                    midi = perto
             cents = round((n.midi + n.cents_medio / 100.0 - midi) * 100, 1)
             ev.append(Evento("nota", n.inicio, {"midi": midi, "nome": nome_nota(midi), "cents": cents}))
             if self.modo == "aprender":

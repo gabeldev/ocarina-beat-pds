@@ -3,6 +3,7 @@ import pytest
 
 from ocarina_beat import audio
 from ocarina_beat.jogo import Jogo, trecho
+from ocarina_beat.notas import nome_nota
 from ocarina_beat.motor import Processador
 from ocarina_beat.segmentador import NotaDetectada, analisar, segmentar
 
@@ -295,3 +296,15 @@ def test_com_oitava_fixa_outra_oitava_nao_vale():
     c = rep[0]
     ev = _rodar_x(rep, "livre", None, _assobio(c, 1), oitava_livre=False)
     assert "reconhecida" not in [e.tipo for e in ev]
+
+
+@pytest.mark.parametrize("oitava_livre", [False, True])
+def test_livre_mostra_a_nota_do_repertorio_dentro_da_tolerancia(oitava_livre):
+    j = Jogo([CANCAO], "livre", oitava_livre=oitava_livre)
+    base = CANCAO["notes"][0]["midi"]
+    alta = NotaDetectada(base + 1, 1.0, 1.4, -40.0)  # 60 cents acima da nota da canção
+    ev = [e for e in j.atualizar([alta], 2.0) if e.tipo == "nota"]
+    assert ev[0].dados["nome"][:-1] == nome_nota(base)[:-1] and ev[0].dados["cents"] == 60.0
+    longe = NotaDetectada(base + 1, 3.0, 3.4, 0.0)  # um semitom inteiro acima: é outra nota
+    ev = [e for e in j.atualizar([alta, longe], 4.0) if e.tipo == "nota"]
+    assert ev[0].dados["nome"][:-1] == nome_nota(base + 1)[:-1]

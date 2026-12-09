@@ -40,13 +40,14 @@ def escolher_fs(dispositivo, canais, fs_pedida=FS_PREFERIDA):
         return int(sd.query_devices(dispositivo, "input")["default_samplerate"])
 
 
-def abrir_entrada(dispositivo=None, fs_pedida=FS_PREFERIDA, canais=1, bloco=1024):
+def abrir_entrada(dispositivo=None, fs_pedida=FS_PREFERIDA, canais=1, bloco=1024, callback=None):
     """Abre o stream de entrada e devolve (stream, InfoEntrada). Use como contexto."""
     idx = sd.default.device[0] if dispositivo is None else dispositivo
     dev = sd.query_devices(idx, "input")
     canais = min(canais, dev["max_input_channels"])
     fs = escolher_fs(idx, canais, fs_pedida)
-    stream = sd.InputStream(device=idx, channels=canais, samplerate=fs, blocksize=bloco, dtype="float32")
+    stream = sd.InputStream(device=idx, channels=canais, samplerate=fs, blocksize=bloco, dtype="float32",
+                            callback=callback)
     info = InfoEntrada(
         dispositivo=idx,
         nome=dev["name"],

@@ -26,6 +26,7 @@ from .reconhecedor import carregar_repertorio
 
 INTERVALO_NIVEL_S = 0.05  # no máximo 20 eventos "nivel" por segundo
 MARGEM_ECO_S = 0.3  # o microfone continua mudo um pouco depois do fim do som (eco da sala)
+REABRIR_MICROFONE_S = 5.0  # microfone travado é reaberto, mas não mais que uma vez nesse intervalo
 
 
 def _tocar_sem_bloquear(x, fs):
@@ -58,6 +59,7 @@ class Servidor:
         self._agenda = []  # [(instante, tipo, dados)] eventos a enviar no tempo certo
         self._ganho_fixo = ganho  # para testes; senão o controle é criado ao abrir o microfone
         self.ganho = None
+        self._reaberto_em = 0.0  # última vez que o microfone travado foi reaberto
 
     # --- saída ---
     def enviar(self, tipo, **dados):
@@ -134,7 +136,7 @@ class Servidor:
         self.estado()
 
     def _abrir_microfone(self, dispositivo=None):
-        fs, blocos, _ = fontes.microfone(dispositivo)
+        fs, blocos, _ = fontes.microfone(dispositivo, sem_bloquear=True)
         self._microfone = {"dispositivo": dispositivo}
         self._iniciar_fonte(fs, blocos, ao_vivo=True)
         self.ganho = self._ganho_fixo or ControleGanho()
@@ -214,16 +216,25 @@ class Servidor:
     def _passo(self):
         try:
             bloco = next(self.fonte)
+            if bloco is None:  # microfone sem bloco novo ainda (a espera curta já aconteceu na fila)
+                return
         except StopIteration:
             self.proc.finalizar()
             for ev in self.jogo.atualizar(self.proc.notas, self.proc.tempo):
                 self.enviar(ev.tipo, t=round(ev.t, 3), **ev.dados)
             self.enviar("fim_audio")
             return self._fim_da_fonte()
+        except fontes.MicrofoneParado:
+            # o driver travou (acontece com o PipeWire): reabre o microfone, no máximo a cada 5 s
+            if time.time() - self._reaberto_em >= REABRIR_MICROFONE_S:
+                self._reaberto_em = time.time()
+                try:
+                    return self._abrir_microfone(self._microfone["dispositivo"])
+                except Exception as e:
+                    return self._falha_microfone(e)
+            return self._falha_microfone(RuntimeError("o microfone parou de enviar áudio"))
         except Exception as e:  # microfone desconectado ou com defeito: avisa e continua atendendo comandos
-            self.fonte, self._microfone = None, None
-            self.enviar("erro", mensagem=f"microfone: {type(e).__name__}: {e}")
-            return self.estado()
+            return self._falha_microfone(e)
         mudo = self._ao_vivo and time.time() < self._mudo_ate
         if mudo:
             bloco = np.zeros_like(bloco)  # o som do próprio jogo não pode virar nota
@@ -242,6 +253,11 @@ class Servidor:
             self.enviar("nivel", t=round(q.t, 3), dbfs=round(20 * float(np.log10(max(q.rms, 1e-9))), 1),
                         midi=None if q.midi is None else round(q.midi, 2),
                         nome=None if q.midi is None else nome_nota(int(round(q.midi))))
+
+    def _falha_microfone(self, e):
+        self.fonte, self._microfone = None, None
+        self.enviar("erro", mensagem=f"microfone: {type(e).__name__}: {e}")
+        self.estado()
 
     def executar(self, max_s=None):
         fim = None if max_s is None else time.time() + max_s
