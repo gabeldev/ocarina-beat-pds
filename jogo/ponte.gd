@@ -28,6 +28,8 @@ const PORTA_EVENTOS := 9000
 const PORTA_COMANDOS := 9001
 
 var ultimo_contato_ms := -1  ## Time.get_ticks_msec() da última mensagem do serviço (-1: nunca)
+var porta_eventos := PORTA_EVENTOS
+var porta_comandos := PORTA_COMANDOS
 
 var _rx := PacketPeerUDP.new()
 var _tx := PacketPeerUDP.new()
@@ -35,12 +37,14 @@ var _tx := PacketPeerUDP.new()
 
 func _init() -> void:
 	# portas podem ser trocadas por ambiente (útil para rodar duas instâncias)
-	var p_ev := int(OS.get_environment("OCARINA_PORTA_EVENTOS")) if OS.has_environment("OCARINA_PORTA_EVENTOS") else PORTA_EVENTOS
-	var p_cmd := int(OS.get_environment("OCARINA_PORTA_COMANDOS")) if OS.has_environment("OCARINA_PORTA_COMANDOS") else PORTA_COMANDOS
-	_tx.set_dest_address(HOST, p_cmd)
-	var e := _rx.bind(p_ev, HOST)
+	if OS.has_environment("OCARINA_PORTA_EVENTOS"):
+		porta_eventos = int(OS.get_environment("OCARINA_PORTA_EVENTOS"))
+	if OS.has_environment("OCARINA_PORTA_COMANDOS"):
+		porta_comandos = int(OS.get_environment("OCARINA_PORTA_COMANDOS"))
+	_tx.set_dest_address(HOST, porta_comandos)
+	var e := _rx.bind(porta_eventos, HOST)
 	if e != OK:
-		push_error("Ponte: não consegui abrir a porta %d (já em uso?)" % p_ev)
+		push_error("Ponte: não consegui abrir a porta %d (já em uso?)" % porta_eventos)
 
 
 func _process(_delta: float) -> void:
@@ -59,7 +63,7 @@ func _despachar(msg: Dictionary) -> void:
 
 
 ## Envia um comando: livre, aprender {id}, simular {id, bpm, ruido}, microfone,
-## parar, ouvir {id, bpm}, sons {ativo}, ritmo {ativo}, estado, cancoes, sair.
+## parar, ouvir {id, bpm}, sons {ativo}, ritmo {ativo}, oitava {livre}, estado, cancoes, sair.
 func enviar(cmd: String, extra: Dictionary = {}) -> void:
 	var m := {"cmd": cmd}
 	m.merge(extra)

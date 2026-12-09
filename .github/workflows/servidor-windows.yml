@@ -1,0 +1,28 @@
+# Empacota o serviço Python para Windows (o PyInstaller só gera executável para o próprio sistema)
+# e testa: sobe o serviço, simula uma canção e espera o reconhecimento. O jogo Godot e o pacote
+# final são montados com empacotar/construir.py --sistema Windows --servidor <este artefato>.
+name: Serviço Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  servidor:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependências
+        run: pip install numpy==2.5.5 scipy==1.18.1 sounddevice==0.5.6 pyinstaller==6.22.3
+      - name: Empacotar o serviço
+        run: python empacotar/construir.py --so-servidor
+      - name: Teste de fumaça
+        run: python empacotar/fumaca.py build/pyinstaller/ocarina-servidor/ocarina-servidor.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocarina-servidor-windows
+          path: build/pyinstaller/ocarina-servidor

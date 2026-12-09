@@ -31,3 +31,11 @@ def test_nomes():
 def test_frequencia_invalida():
     with pytest.raises(ValueError):
         freq_para_midi(0)
+
+
+def test_dobrar_oitava_leva_a_mesma_classe_de_nota():
+    from ocarina_beat.notas import dobrar_oitava
+
+    assert dobrar_oitava(69) == dobrar_oitava(81) == dobrar_oitava(93) == 81  # Lá4, Lá5, Lá6
+    assert dobrar_oitava(60) == 72 and dobrar_oitava(83) == 83  # Dó e Si ficam dos dois lados da dobra
+    assert abs(dobrar_oitava(84.2) - 72.2) < 1e-9  # o desvio em cents é mantido

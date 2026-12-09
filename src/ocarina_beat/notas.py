@@ -30,6 +30,15 @@ def nota_mais_proxima(f, a4=A4_HZ):
     return k, cents(f, midi_para_freq(k, a4))
 
 
+BASE_DOBRA = 71.5  # dobra de oitava: [Si4+50 cents, Si5+50 cents), a fronteira cai entre Si e Dó
+
+
+def dobrar_oitava(m, base=BASE_DOBRA):
+    """Leva a altura (MIDI) para a mesma oitava de referência: só a classe da nota importa.
+    Usado no modo sem oitava (assobio, outros instrumentos): Lá4, Lá5 e Lá6 viram o mesmo Lá."""
+    return base + (m - base) % 12
+
+
 def nome_nota(k):
     """Nome com oitava, ex.: 69 -> 'A4'."""
     return f"{NOMES[k % 12]}{k // 12 - 1}"

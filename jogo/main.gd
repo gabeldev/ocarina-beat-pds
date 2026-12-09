@@ -2,6 +2,8 @@ extends Node3D
 ## Cena principal: menu -> jogo. Liga os eventos da Ponte (serviço Python) ao personagem,
 ## às reações da cena e ao HUD. Os sons saem do serviço Python (ele silencia o microfone).
 ## Teclas no jogo: ESC = pausa | R = ouvir de novo | T = afinador | S = simular a canção atual (teste sem flauta)
+## Visual leve (sem iluminação global, AO e MSAA): automático na bateria; forçar com
+## godot --path jogo -- --leve, ou manter o completo na bateria com -- --completo
 
 const POSE_JOGO := {"pos": Vector3(0.8, 0.95, 2.8), "alvo": Vector3(0, 0.45, 0)}
 const RAIO_MENU := 4.2
@@ -22,9 +24,15 @@ var _em_jogo := false
 var _angulo_menu := 0.6
 var _sem_resposta := false  # o serviço parou de mandar eventos com o microfone ligado
 const SILENCIO_SERVICO_MS := 3000  # com o microfone ligado chegam ~20 eventos "nivel" por segundo
+const INTERVALO_RESSINC_MS := 3000  # microfone que não abre: tenta de novo só de tempos em tempos
+var _ultima_ressinc_ms := -INTERVALO_RESSINC_MS
+var _pid_servidor := -1  # serviço aberto pelo próprio jogo (versão empacotada)
 
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--leve") or (_na_bateria() and not args.has("--completo")):
+		_modo_leve()
 	camera.fov = 40
 	sol.rotation_degrees = Vector3(-28, 25, 0)  # sol baixo de entardecer
 	_posicionar_camera(1.0)
@@ -49,9 +57,67 @@ func _ready() -> void:
 	menu.ouvir_de_novo.connect(func(): hud.visible = true; _ouvir())
 	menu.menu_inicial.connect(_voltar_ao_menu)
 	menu.ritmo.connect(func(exigir): Ponte.enviar("ritmo", {"ativo": exigir}))
+	menu.oitava.connect(_trocar_oitava)
 	hud.visible = false
 	hud.titulo("Aguardando o serviço Python…")
+	_abrir_servidor()
 	_pedir_estado()
+
+
+## Na versão empacotada o serviço Python fica em servidor/, ao lado do executável: o jogo o abre
+## sozinho e o fecha ao sair. No editor (ou sem a pasta), o serviço é aberto à mão no terminal.
+func _abrir_servidor() -> void:
+	if OS.has_feature("editor"):
+		return
+	var base := OS.get_executable_path().get_base_dir()
+	var exe := base.path_join("servidor").path_join("ocarina-servidor" + (".exe" if OS.get_name() == "Windows" else ""))
+	if not FileAccess.file_exists(exe):
+		return
+	_pid_servidor = OS.create_process(exe, ["--repertorio", base.path_join("repertorio"),
+		"--eventos", str(Ponte.porta_eventos), "--comandos", str(Ponte.porta_comandos)])
+	await get_tree().create_timer(8.0).timeout  # numpy e scipy levam alguns segundos para carregar
+	if not _conectado and _pid_servidor > 0 and not OS.is_process_running(_pid_servidor):
+		hud.titulo("O serviço de áudio não abriu: veja servidor/servidor.log")
+
+
+func _exit_tree() -> void:
+	if _pid_servidor > 0 and OS.is_process_running(_pid_servidor):
+		Ponte.enviar("sair")
+		OS.kill(_pid_servidor)
+
+
+## Linux: alguma fonte de energia externa (carregador) desligada? Sem a informação, supõe tomada.
+func _na_bateria() -> bool:
+	var dir := DirAccess.open("/sys/class/power_supply")
+	if dir == null:
+		return false
+	var tem_externa := false
+	for nome in dir.get_directories():
+		var tipo := FileAccess.get_file_as_string("/sys/class/power_supply/%s/type" % nome).strip_edges()
+		if tipo in ["Mains", "USB", "USB_C", "USB_PD"]:
+			var online := FileAccess.get_file_as_string("/sys/class/power_supply/%s/online" % nome).strip_edges()
+			if online == "1":
+				return false
+			tem_externa = tem_externa or online == "0"
+	return tem_externa
+
+
+## Desliga os efeitos mais caros da GPU (o visual completo mal passa de 60 FPS numa RTX 3050
+## na tomada; na bateria cai e a imagem trava). O reconhecimento (no Python) não muda.
+func _modo_leve() -> void:
+	var env: Environment = $Ambiente.environment
+	env.sdfgi_enabled = false
+	env.ssil_enabled = false
+	env.ssao_enabled = false
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	print("Visual leve ligado")
+
+
+func _trocar_oitava(livre: bool) -> void:
+	Ponte.enviar("oitava", {"livre": livre})
+	hud.definir_oitava_livre(livre)
 
 
 func _pedir_estado() -> void:
@@ -191,17 +257,21 @@ func _ao_cancoes(d: Dictionary) -> void:
 func _ao_estado(d: Dictionary) -> void:
 	_conectado = true
 	_microfone_ativo = d.get("microfone", false)
-	if _em_jogo and _fora_de_sincronia(d):
+	if _em_jogo and _fora_de_sincronia(d) and Time.get_ticks_msec() - _ultima_ressinc_ms >= INTERVALO_RESSINC_MS:
+		_ultima_ressinc_ms = Time.get_ticks_msec()
 		_ressincronizar()
 		return
 	menu.definir_aprendidas(d.aprendidas)
 	menu.definir_ritmo(d.get("ritmo", false))
+	menu.definir_oitava(d.get("oitava_livre", false))
+	hud.definir_oitava_livre(menu.oitava_livre)
 
 
 ## O serviço reiniciado volta ao modo livre, sem microfone e sem a opção de ritmo; o jogo
 ## percebe pelo "estado" que ele anuncia ao subir e manda de novo o que estava em uso.
 func _fora_de_sincronia(d: Dictionary) -> bool:
-	if d.get("modo", "") != _modo or bool(d.get("ritmo", false)) != menu.exigir_ritmo:
+	if d.get("modo", "") != _modo or bool(d.get("ritmo", false)) != menu.exigir_ritmo \
+			or bool(d.get("oitava_livre", false)) != menu.oitava_livre:
 		return true
 	if _modo == "aprender" and d.get("alvo") != _alvo:
 		return true
@@ -214,6 +284,7 @@ func _ressincronizar() -> void:
 	else:
 		Ponte.enviar("livre")
 	Ponte.enviar("ritmo", {"ativo": menu.exigir_ritmo})
+	Ponte.enviar("oitava", {"livre": menu.oitava_livre})
 	if menu.usar_microfone:
 		Ponte.enviar("microfone")
 	hud.mensagem("Serviço Python reconectado", "info")

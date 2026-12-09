@@ -5,8 +5,9 @@ import numpy as np
 
 from .estimador import METODOS
 from .filtros import FiltroFluxo, projetar
-from .instrumento import INSTRUMENTOS, PADRAO
-from .segmentador import Segmentador, medir_quadro
+from .instrumento import FMAX_LIVRE, FMIN_LIVRE, INSTRUMENTOS, PADRAO
+from .notas import dobrar_oitava
+from .segmentador import Quadro, Segmentador, medir_quadro
 
 
 MARGEM_RUIDO_DB = 10.0  # o tom precisa ficar pelo menos isso acima do ruído de fundo
@@ -16,10 +17,11 @@ SILENCIO_DIGITAL = 1e-4  # RMS (-80 dBFS) abaixo do que um microfone real capta:
 
 class Processador:
     def __init__(self, fs, instrumento=PADRAO, metodo="yin", janela=2048, hop=512, limiar_adaptativo=True,
-                 filtro="fir", **kw_segmentador):
+                 filtro="fir", oitava_livre=False, **kw_segmentador):
         ins = INSTRUMENTOS[instrumento]
         self.fs, self.janela, self.hop = fs, janela, hop
-        self.fmin, self.fmax = ins.fmin, ins.fmax
+        self.oitava_livre = oitava_livre  # só a classe da nota importa (assobio, outros instrumentos)
+        self.fmin, self.fmax = (FMIN_LIVRE, FMAX_LIVRE) if oitava_livre else (ins.fmin, ins.fmax)
         self.estimador = METODOS[metodo]
         self.segmentador = Segmentador(hop / fs, **kw_segmentador)
         # pré-filtragem passa-faixa (None, "iir" ou "fir"), aplicada a cada bloco antes do enquadramento
@@ -58,7 +60,7 @@ class Processador:
     @property
     def tempo(self):
         """Instante (s) do fim do último quadro processado."""
-        return (self._n0 + self.janela - self.hop + self.janela) / self.fs if self.quadros else 0.0
+        return (self._n0 - self.hop + self.janela) / self.fs if self.quadros else 0.0  # _n0 já avançou um hop
 
     @property
     def notas(self):
@@ -77,7 +79,9 @@ class Processador:
             t = (self._n0 + self.janela / 2) / self.fs
             q = medir_quadro(self._buf[: self.janela], self.fs, t, self.estimador, self.fmin, self.fmax)
             q = self._ajustar_por_ruido(q)
-            self.segmentador.alimentar(q)
+            # sem oitava, o segmentador vê a altura dobrada numa oitava só (um salto de oitava do
+            # estimador não parte a nota); o quadro guardado mantém a altura real (afinador)
+            self.segmentador.alimentar(Quadro(q.t, q.rms, dobrar_oitava(q.midi)) if self.oitava_livre and q.midi is not None else q)
             novos.append(q)
             self._buf = self._buf[self.hop :]
             self._n0 += self.hop

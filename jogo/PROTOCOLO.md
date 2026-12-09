@@ -17,10 +17,12 @@ No Godot, adicione `jogo/ponte.gd` como Autoload chamado `Ponte`; ele já conver
 | --- | --- | --- |
 | `livre` | | Modo Tocar livre. |
 | `aprender` | `id` | Modo Aprender com a canção `id`. |
-| `simular` | `id`, `bpm` (100), `ruido` (0) | Toca a canção sintetizada como se fosse o microfone (para testar sem flauta). Usa o modo atual. |
-| `microfone` | `dispositivo` (opcional) | Passa a ouvir o microfone. |
+| `simular` | `id`, `bpm` (100), `ruido` (0) | Toca a canção sintetizada como se fosse o microfone (para testar sem flauta). Usa o modo atual. Com o microfone em uso, volta a ele quando a simulação acaba. |
+| `microfone` | `dispositivo` (opcional) | Passa a ouvir o microfone. Se ele falhar, chega um `erro` e o serviço para de ouvir. |
 | `parar` | | Para de ouvir. |
 | `ouvir` | `id` (opcional: canção atual), `bpm` (100) | Toca a canção de referência pelo alto-falante. O microfone fica mudo enquanto isso. |
+| `ritmo` | `ativo` (true/false) | Exige o ritmo proporcional, além das notas. |
+| `oitava` | `livre` (true/false) | Ignora a oitava: só a nota importa (assobio, outros instrumentos). A busca da f0 vai de 80 a 4000 Hz. |
 | `sons` | `ativo` (true/false) | Liga ou desliga os sons do jogo (referência, canção reconhecida, sucesso, erro). |
 | `estado` | | Pede o evento `estado`. |
 | `cancoes` | | Pede o evento `cancoes`. |
@@ -32,7 +34,7 @@ Todos têm `tipo`. Tempos `t` em segundos desde o início da fonte de áudio.
 
 | `tipo` | Campos | Quando |
 | --- | --- | --- |
-| `estado` | `modo`, `alvo`, `instrumento`, `ouvindo`, `microfone`, `ganho_automatico`, `sons`, `aprendidas` | Ao iniciar e quando algo muda. |
+| `estado` | `modo`, `alvo`, `instrumento`, `ouvindo`, `microfone`, `ganho_automatico`, `sons`, `ritmo`, `oitava_livre`, `aprendidas` | Ao iniciar e quando algo muda. |
 | `cancoes` | `lista`: `[{id, nome, notas, beats, reconhecer_primeiras}]` | Resposta a `cancoes`. |
 | `nivel` | `t`, `dbfs`, `midi`, `nome` | ~20 vezes por segundo. `midi` e `nome` são `null` quando não há tom. Serve para animar o personagem. |
 | `nota` | `t`, `midi`, `nome`, `cents` | Uma nota nova foi confirmada. |

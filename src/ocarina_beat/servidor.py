@@ -9,6 +9,7 @@ comandos chegam em 127.0.0.1:<comandos>.
 import argparse
 import json
 import socket
+import sys
 import time
 from pathlib import Path
 
@@ -44,13 +45,15 @@ class Servidor:
         self.porta_comandos = self.rx.getsockname()[1]
         self.modo, self.alvo = "livre", None
         self.ritmo = EXIGIR_RITMO  # exigir o ritmo proporcional (opção do menu do jogo)
-        self.jogo = Jogo(rep, "livre", exigir_ritmo=self.ritmo)
+        self.oitava_livre = False  # só a classe da nota importa: assobio e outros instrumentos (opção do menu)
+        self.jogo = self._jogo("livre")
         self.fonte = self.proc = None
         self._t_nivel = -1.0
         self.ativo = True
         self.sons = sons
         self.tocador = tocador or _tocar_sem_bloquear
         self._ao_vivo = False  # fonte é o microfone (precisa silenciar durante o som do jogo)
+        self._microfone = None  # {"dispositivo": ...} enquanto o jogo usa o microfone (volta a ele depois de simular)
         self._mudo_ate = 0.0  # relógio (time.time) até quando o microfone é ignorado
         self._agenda = []  # [(instante, tipo, dados)] eventos a enviar no tempo certo
         self._ganho_fixo = ganho  # para testes; senão o controle é criado ao abrir o microfone
@@ -63,9 +66,10 @@ class Servidor:
 
     def estado(self):
         self.enviar("estado", modo=self.modo, alvo=self.alvo, instrumento=self.instrumento,
-                    ouvindo=self.fonte is not None, microfone=self._ao_vivo and self.fonte is not None,
+                    ouvindo=self.fonte is not None, microfone=self._microfone is not None and self.fonte is not None,
                     ganho_automatico=bool(self.ganho and self.ganho.ativo),
-                    sons=self.sons, ritmo=self.ritmo, aprendidas=sorted(self.jogo.aprendidas))
+                    sons=self.sons, ritmo=self.ritmo, oitava_livre=self.oitava_livre,
+                    aprendidas=sorted(self.jogo.aprendidas))
 
     # --- som do jogo ---
     def _tocar(self, x, tipo, marcas=()):
@@ -105,21 +109,46 @@ class Servidor:
             self.enviar(tipo, **dados)
 
     # --- comandos ---
+    def _jogo(self, modo, alvo=None):
+        j = Jogo(self.rep, modo, alvo, exigir_ritmo=self.ritmo, oitava_livre=self.oitava_livre)
+        if getattr(self, "jogo", None) is not None:
+            j.aprendidas |= self.jogo.aprendidas  # trocar de modo ou de entrada não apaga o que foi aprendido
+        return j
+
+    def _processador(self, fs):
+        return Processador(fs, self.instrumento, oitava_livre=self.oitava_livre)
+
     def _novo_jogo(self, modo, alvo=None):
-        aprendidas = self.jogo.aprendidas
         self.modo, self.alvo = modo, alvo
-        self.jogo = Jogo(self.rep, modo, alvo, exigir_ritmo=self.ritmo)
-        self.jogo.aprendidas |= aprendidas
+        self.jogo = self._jogo(modo, alvo)
         if self.proc:  # recomeça o histórico de notas junto com o jogo
-            self.proc = Processador(self.proc.fs, self.instrumento)
+            self.proc = self._processador(self.proc.fs)
         self.estado()
 
     def _iniciar_fonte(self, fs, blocos, ao_vivo=False):
         self._ao_vivo = ao_vivo
-        self.proc = Processador(fs, self.instrumento)
-        self.jogo = Jogo(self.rep, self.modo, self.alvo, exigir_ritmo=self.ritmo)
+        self.proc = self._processador(fs)
+        self.jogo = self._jogo(self.modo, self.alvo)
         self.fonte = iter(blocos)
         self._t_nivel = -1.0
+        self.estado()
+
+    def _abrir_microfone(self, dispositivo=None):
+        fs, blocos, _ = fontes.microfone(dispositivo)
+        self._microfone = {"dispositivo": dispositivo}
+        self._iniciar_fonte(fs, blocos, ao_vivo=True)
+        self.ganho = self._ganho_fixo or ControleGanho()
+
+    def _fim_da_fonte(self):
+        """A simulação acabou: com o microfone em uso, volta a ele (tecla S no meio do jogo)."""
+        self.fonte = None
+        if self._microfone is not None and not self._ao_vivo:
+            try:
+                self._abrir_microfone(self._microfone["dispositivo"])
+                return
+            except Exception as e:
+                self._microfone = None
+                self.enviar("erro", mensagem=f"microfone: {type(e).__name__}: {e}")
         self.estado()
 
     def comando(self, msg):
@@ -138,9 +167,7 @@ class Servidor:
                 fs, blocos = fontes.simulada(c, msg.get("bpm", 100), msg.get("ruido", 0.0))
                 self._iniciar_fonte(fs, fontes.em_tempo_real(fs, blocos))
             elif cmd == "microfone":
-                fs, blocos, _ = fontes.microfone(msg.get("dispositivo"))
-                self._iniciar_fonte(fs, blocos, ao_vivo=True)
-                self.ganho = self._ganho_fixo or ControleGanho()
+                self._abrir_microfone(msg.get("dispositivo"))
             elif cmd == "ouvir":
                 c = self.por_id.get(msg.get("id") or self.alvo)
                 if c is None:
@@ -149,11 +176,14 @@ class Servidor:
             elif cmd == "ritmo":
                 self.ritmo = self.jogo.exigir_ritmo = bool(msg.get("ativo", True))
                 self.estado()
+            elif cmd == "oitava":
+                self.oitava_livre = bool(msg.get("livre", True))
+                self._novo_jogo(self.modo, self.alvo)  # refaz a busca da f0 e o repertório comparado
             elif cmd == "sons":
                 self.sons = bool(msg.get("ativo", True))
                 self.estado()
             elif cmd == "parar":
-                self.fonte = None
+                self.fonte, self._microfone = None, None
                 self.estado()
             elif cmd == "estado":
                 self.estado()
@@ -188,8 +218,11 @@ class Servidor:
             self.proc.finalizar()
             for ev in self.jogo.atualizar(self.proc.notas, self.proc.tempo):
                 self.enviar(ev.tipo, t=round(ev.t, 3), **ev.dados)
-            self.fonte = None
             self.enviar("fim_audio")
+            return self._fim_da_fonte()
+        except Exception as e:  # microfone desconectado ou com defeito: avisa e continua atendendo comandos
+            self.fonte, self._microfone = None, None
+            self.enviar("erro", mensagem=f"microfone: {type(e).__name__}: {e}")
             return self.estado()
         mudo = self._ao_vivo and time.time() < self._mudo_ate
         if mudo:
@@ -226,18 +259,30 @@ class Servidor:
         self.tx.close()
 
 
+def _pasta_do_executavel():
+    """No executável empacotado (PyInstaller), a pasta do jogo: o serviço fica em <jogo>/servidor/."""
+    return Path(sys.executable).resolve().parent.parent if getattr(sys, "frozen", False) else None
+
+
 def main(argv=None):
+    jogo = _pasta_do_executavel()
+    if jogo is not None:  # sem terminal: a saída vai para um log ao lado do serviço
+        sys.stdout = sys.stderr = open(jogo / "servidor" / "servidor.log", "w", encoding="utf-8", buffering=1)
+    padrao = (jogo or Path(__file__).resolve().parents[2]) / "repertorio"
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--eventos", type=int, default=9000)
     ap.add_argument("--comandos", type=int, default=9001)
-    ap.add_argument("--repertorio", type=Path, default=Path(__file__).resolve().parents[2] / "repertorio")
+    ap.add_argument("--repertorio", type=Path, default=padrao)
     ap.add_argument("--instrumento", choices=sorted(INSTRUMENTOS), default=PADRAO)
     ap.add_argument("--mudo", action="store_true", help="não toca sons (referência, reações, erro)")
+    ap.add_argument("--oitava-livre", action="store_true", help="ignora a oitava (assobio, outros instrumentos)")
     args = ap.parse_args(argv)
     rep = carregar_repertorio(args.repertorio)
     if not rep:
         raise SystemExit(f"repertório vazio em {args.repertorio} (rode experimentos/gerar_repertorio.py)")
     s = Servidor(rep, args.instrumento, args.eventos, args.comandos, sons=not args.mudo)
+    s.oitava_livre = args.oitava_livre
+    s.jogo = s._jogo("livre")
     print(f"Eventos -> 127.0.0.1:{args.eventos} | comandos <- 127.0.0.1:{args.comandos} (Ctrl+C para sair)")
     try:
         s.executar()

@@ -28,6 +28,7 @@ var _presenca := 0.0  # 0 = silêncio, 1 = tom presente (para esmaecer)
 var _centro := 81.0  # nota no meio do traçado (suavizada)
 var _esperada := -1
 var _aceita := -1  # a nota que acabou de ser aceita: continua certa enquanto o jogador a sustenta
+var oitava_livre := false  # só a classe da nota importa (assobio, outros instrumentos)
 
 
 func _ready() -> void:
@@ -66,7 +67,7 @@ func _process(dt: float) -> void:
 	_presenca = lerpf(_presenca, 1.0 if ultimo_tom else 0.0, 1.0 - exp(-dt * 10.0))
 	if not is_nan(_midi):
 		_ponteiro = lerpf(_ponteiro, (_midi - roundf(_midi)) * 100.0, 1.0 - exp(-dt * 14.0))
-	var alvo_centro := float(_esperada) if _esperada >= 0 else (_midi if not is_nan(_midi) else _centro)
+	var alvo_centro := float(_perto(_esperada)) if _esperada >= 0 else (_midi if not is_nan(_midi) else _centro)
 	_centro = lerpf(_centro, alvo_centro, 1.0 - exp(-dt * 4.0))
 	queue_redraw()
 
@@ -120,6 +121,21 @@ func _desenhar_arco() -> void:
 	draw_string(ThemeDB.fallback_font, CENTRO_ARCO + Vector2(-60, 24), txt, HORIZONTAL_ALIGNMENT_CENTER, 120, 14, cor)
 
 
+## Sem oitava, a nota esperada é desenhada na oitava mais próxima do que está soando.
+func _perto(midi: int) -> int:
+	if not oitava_livre or midi < 0 or is_nan(_midi):
+		return midi
+	return midi + 12 * roundi((_midi - midi) / 12.0)
+
+
+## Distância em semitons; sem oitava, até a mesma nota na oitava mais próxima.
+func _dist(m: float, alvo: int) -> float:
+	var d := m - alvo
+	if oitava_livre:
+		d -= 12.0 * roundf(d / 12.0)
+	return absf(d)
+
+
 func _y(midi: float) -> float:
 	var r := TRACADO
 	return r.position.y + r.size.y * 0.5 - (midi - _centro) / FAIXA_ST * r.size.y * 0.5
@@ -140,10 +156,11 @@ func _desenhar_tracado(fonte: Font) -> void:
 			draw_string(fonte, Vector2(r.position.x - 40, y + 4), nome, HORIZONTAL_ALIGNMENT_RIGHT, 34, 10, Color(CREME, 0.7))
 	# nota esperada (Aprender) com a faixa de tolerância do jogo
 	if _esperada >= 0:
-		var y0 := clampf(_y(_esperada + TOLERANCIA_CENTS / 100.0), r.position.y, r.end.y)
-		var y1 := clampf(_y(_esperada - TOLERANCIA_CENTS / 100.0), r.position.y, r.end.y)
+		var esperada := _perto(_esperada)
+		var y0 := clampf(_y(esperada + TOLERANCIA_CENTS / 100.0), r.position.y, r.end.y)
+		var y1 := clampf(_y(esperada - TOLERANCIA_CENTS / 100.0), r.position.y, r.end.y)
 		draw_rect(Rect2(r.position.x, y0, r.size.x, y1 - y0), Color(AMBAR, 0.14), true)
-		var ye := _y(_esperada)
+		var ye := _y(esperada)
 		if ye >= r.position.y and ye <= r.end.y:
 			draw_dashed_line(Vector2(r.position.x, ye), Vector2(r.end.x, ye), Color(AMBAR, 0.9), 1.5, 5)
 	# altura medida: pontos ligados enquanto houver tom; opacidade pelo nível
@@ -163,8 +180,8 @@ func _desenhar_tracado(fonte: Font) -> void:
 		# (o jogo aceita a nota no começo; o resto dela, sustentada, também está certo)
 		var esp: int = s[3]
 		var ace: int = s[4]
-		var certo := esp < 0 or absf(m - esp) * 100.0 <= TOLERANCIA_CENTS \
-			or (ace >= 0 and absf(m - ace) * 100.0 <= TOLERANCIA_CENTS)
+		var certo := esp < 0 or _dist(m, esp) * 100.0 <= TOLERANCIA_CENTS \
+			or (ace >= 0 and _dist(m, ace) * 100.0 <= TOLERANCIA_CENTS)
 		var cor := Color(VERDE if certo else VERMELHO, forca)
 		if anterior != Vector2.INF and p.x - anterior.x < 0.15 / JANELA_S * r.size.x:
 			draw_line(anterior, p, cor, 2.5, true)

@@ -234,3 +234,64 @@ def test_aprender_ignora_o_resto_da_cancao_depois_de_completar():
     # depois de uma pausa, começa uma nova tentativa e os erros voltam a contar
     ev = executar(j, [(74, 1), (76, 1)], t0=j._h[-1].fim + 2.0)
     assert "divergencia" in tipos(ev)
+
+
+def test_livre_olha_so_as_notas_recentes(monkeypatch):
+    # sem reconhecer nada por muito tempo, o histórico não pode crescer o custo de cada bloco
+    import ocarina_beat.jogo as J
+
+    tamanhos = []
+    original = J.reconhecer
+    monkeypatch.setattr(J, "reconhecer", lambda hist, *a: tamanhos.append(len(hist)) or original(hist, *a))
+    j = Jogo([CANCAO, OUTRA], "livre")
+    notas = [NotaDetectada(60 + i % 5, 0.5 * i, 0.5 * i + 0.3, 0.0) for i in range(300)]  # fora do repertório
+    for k in range(1, len(notas) + 1):
+        j.atualizar(notas[:k], notas[k - 1].fim)
+    assert max(tamanhos) <= J.HISTORICO_LIVRE
+    t = notas[-1].fim + 1.0
+    ev = []
+    for m in (74, 77, 79, 77):
+        notas.append(NotaDetectada(m, t, t + 0.4, 0.0))
+        ev += j.atualizar(notas, t + 0.4)
+        t += 0.5
+    assert [e.dados["id"] for e in ev if e.tipo == "reconhecida"] == ["teste"]
+
+
+def _assobio(c, oitavas, bpm=100):
+    """A canção numa oitava diferente com timbre de assobio (quase senoidal, sem 2º harmônico)."""
+    seg = 60.0 / bpm
+    partes = []
+    for n in c["notes"]:
+        d = n["beats"] * seg
+        partes += [0.25 * audio.nota(n["midi"] + 12 * oitavas, max(d - 0.06, 0.05), vibrato=False) / 1.12,
+                   np.zeros(int(0.06 * FS))]
+    return np.concatenate(partes)
+
+
+def _rodar_x(rep, modo, alvo, x, oitava_livre):
+    x = np.concatenate([np.zeros(FS // 2), x, np.zeros(FS)])
+    x = x + 0.003 * np.random.default_rng(5).standard_normal(len(x))
+    p, j, ev = Processador(FS, oitava_livre=oitava_livre), Jogo(rep, modo, alvo, oitava_livre=oitava_livre), []
+    for i in range(0, len(x), 512):
+        p.alimentar(x[i : i + 512])
+        ev += j.atualizar(p.notas, p.tempo)
+    p.finalizar()
+    return ev + j.atualizar(p.notas, p.tempo)
+
+
+@pytest.mark.parametrize("oitavas", [-1, 1])
+def test_sem_oitava_reconhece_em_outra_oitava(oitavas):
+    # assobio uma oitava acima, ou instrumento grave uma oitava abaixo: com a oitava livre, vale
+    rep = carregar_repertorio(REP)
+    for c in rep:
+        ev = _rodar_x(rep, "livre", None, _assobio(c, oitavas), oitava_livre=True)
+        assert [e.dados["id"] for e in ev if e.tipo == "reconhecida"][:1] == [c["id"]], c["id"]
+        ev = _rodar_x(rep, "aprender", c["id"], _assobio(c, oitavas), oitava_livre=True)
+        assert "completa" in [e.tipo for e in ev] and "divergencia" not in [e.tipo for e in ev], c["id"]
+
+
+def test_com_oitava_fixa_outra_oitava_nao_vale():
+    rep = carregar_repertorio(REP)
+    c = rep[0]
+    ev = _rodar_x(rep, "livre", None, _assobio(c, 1), oitava_livre=False)
+    assert "reconhecida" not in [e.tipo for e in ev]

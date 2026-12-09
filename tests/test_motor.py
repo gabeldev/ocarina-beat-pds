@@ -30,3 +30,9 @@ def test_ruido_logo_depois_do_mudo_nao_vira_nota():
     _alimentar(p, np.concatenate([ruido(2 * FS), np.zeros(2 * FS), fraco]))
     p.finalizar()
     assert p.notas == []
+
+
+def test_tempo_e_o_fim_do_ultimo_quadro():
+    p = Processador(FS, filtro=None)
+    p.alimentar(np.zeros(2048 + 3 * 512 + 100))  # 4 quadros completos e uma sobra
+    assert p.tempo == (3 * 512 + 2048) / FS

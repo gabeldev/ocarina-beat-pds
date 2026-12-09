@@ -24,3 +24,10 @@ INSTRUMENTOS = {
     "ocarina": Instrumento("Ocarina Alto C 12 furos", 69, 89, 400.0, 1500.0),
 }
 PADRAO = "flauta"
+
+# Modo sem oitava: qualquer instrumento melódico ou assobio, em qualquer oitava. A busca da f0 se abre
+# (de um violão grave a um assobio agudo) e um erro de oitava não importa, porque só a classe da nota
+# (Dó, Ré, ...) é comparada. O passa-faixa continua o da flauta (400–5000 Hz): abrir o filtro deixou
+# entrar ruído grave e derrubou o reconhecimento das gravações (E11); sem a fundamental de uma nota
+# grave, a YIN ainda acha o período pelos harmônicos, ou acerta a classe da nota uma oitava acima.
+FMIN_LIVRE, FMAX_LIVRE = 80.0, 4000.0

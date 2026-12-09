@@ -151,3 +151,73 @@ def test_microfone_fica_mudo_durante_o_som(ambiente):
     assert s.proc.notas == []  # nada passou enquanto o jogo tocava
     assert all(q.midi is None for q in s.proc.quadros)
     assert np.isfinite(s.proc.tempo)
+
+
+@pytest.fixture
+def microfone_falso(monkeypatch):
+    """Microfone que entrega silêncio sem parar (ou falha depois de `falhar_apos` blocos)."""
+    import numpy as np
+
+    estado = {"aberturas": 0, "falhar_apos": None}
+
+    def microfone(dispositivo=None):
+        estado["aberturas"] += 1
+
+        def gerar():
+            n = 0
+            while True:
+                n += 1
+                if estado["falhar_apos"] is not None and n > estado["falhar_apos"]:
+                    raise OSError("microfone desconectado")
+                time.sleep(0.002)
+                yield np.zeros(512, dtype=np.float32)
+
+        return 48000, gerar(), None
+
+    monkeypatch.setattr("ocarina_beat.fontes.microfone", microfone)
+    return estado
+
+
+def test_aprendidas_sobrevivem_a_troca_de_entrada(ambiente, microfone_falso):
+    s, o = ambiente
+    comandar(s, cmd="aprender", id="teste")
+    comandar(s, cmd="simular", id="teste")
+    coletar(o, lambda m: m["tipo"] == "fim_audio")
+    comandar(s, cmd="microfone")  # voltar ao menu e começar de novo reabre o microfone
+    est = coletar(o, lambda m: m["tipo"] == "estado" and m["microfone"])[-1]
+    assert est["aprendidas"] == ["teste"]
+
+
+def test_simular_com_microfone_volta_ao_microfone(ambiente, microfone_falso):
+    # tecla S no meio do jogo com a flauta: a simulação não pode desligar o microfone
+    s, o = ambiente
+    comandar(s, cmd="microfone")
+    coletar(o, lambda m: m["tipo"] == "estado" and m["microfone"])
+    comandar(s, cmd="simular", id="teste")
+    msgs = coletar(o, lambda m: m["tipo"] == "fim_audio")
+    assert "reconhecida" in [m["tipo"] for m in msgs]
+    assert all(m["microfone"] for m in msgs if m["tipo"] == "estado")  # o jogo não vê o microfone cair
+    est = coletar(o, lambda m: m["tipo"] == "estado")[-1]
+    assert est["microfone"] and est["ouvindo"]
+    assert microfone_falso["aberturas"] == 2
+
+
+def test_falha_do_microfone_nao_derruba_o_servico(ambiente, microfone_falso):
+    s, o = ambiente
+    microfone_falso["falhar_apos"] = 20
+    comandar(s, cmd="microfone")
+    msgs = coletar(o, lambda m: m["tipo"] == "erro")
+    assert "microfone desconectado" in msgs[-1]["mensagem"]
+    comandar(s, cmd="estado")
+    est = coletar(o, lambda m: m["tipo"] == "estado")[-1]
+    assert est["ouvindo"] is False and est["microfone"] is False
+
+
+def test_comando_oitava_livre(ambiente):
+    s, o = ambiente
+    comandar(s, cmd="oitava", livre=True)
+    est = coletar(o, lambda m: m["tipo"] == "estado" and m.get("oitava_livre"))[-1]
+    assert est["oitava_livre"] is True
+    comandar(s, cmd="simular", id="teste")  # a canção na oitava original também vale
+    msgs = coletar(o, lambda m: m["tipo"] == "fim_audio")
+    assert [m["id"] for m in msgs if m["tipo"] == "reconhecida"] == ["teste"]

@@ -13,12 +13,18 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .notas import nome_nota
+from .notas import dobrar_oitava, nome_nota
 from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, bate, passagem, reconhecer, relacao_ok
 
 REPETIR_APOS_S = 8.0  # modo livre: a mesma canção só é reconhecida de novo depois disso
 CONTINUACAO_S = 1.0  # aprender: depois de completar, notas emendadas (pausa menor) são o resto da canção
 TIMEOUT_S = 6.0  # sem nova nota por esse tempo, a tentativa é considerada incompleta
+HISTORICO_LIVRE = 40  # modo livre: só as últimas notas entram na busca (o trecho mais longo, com passagens, cabe)
+
+
+def sem_oitava(cancao):
+    """A canção com as notas dobradas na oitava de referência (modo sem oitava)."""
+    return {**cancao, "notes": [{**n, "midi": int(round(dobrar_oitava(n["midi"])))} for n in cancao["notes"]]}
 
 
 def trecho(cancao):
@@ -38,7 +44,10 @@ class Evento:
 
 
 class Jogo:
-    def __init__(self, repertorio, modo="livre", alvo=None, exigir_ritmo=EXIGIR_RITMO):
+    def __init__(self, repertorio, modo="livre", alvo=None, exigir_ritmo=EXIGIR_RITMO, oitava_livre=False):
+        # sem oitava, as canções são comparadas dobradas na mesma oitava que as notas tocadas
+        self.oitava_livre = oitava_livre
+        repertorio = [sem_oitava(c) for c in repertorio] if oitava_livre else repertorio
         self.rep = repertorio
         self.modo = modo
         self.exigir_ritmo = exigir_ritmo  # False: só as notas decidem (livre e aprender)
@@ -85,7 +94,7 @@ class Jogo:
 
     # --- modo livre ---
     def _livre(self, notas, t):
-        hist = [n for n in notas if n.inicio > self._corte]
+        hist = [n for n in notas[-HISTORICO_LIVRE:] if n.inicio > self._corte]  # custo fixo por bloco
         r = reconhecer(hist, self.rep, self.exigir_ritmo)
         if r is None:
             return []

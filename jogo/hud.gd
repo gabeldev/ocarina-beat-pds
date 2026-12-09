@@ -98,6 +98,11 @@ func afinar(midi, dbfs: float) -> void:
 	_afinador.amostra(midi, dbfs)
 
 
+## Modo sem oitava: o afinador aceita a nota esperada em qualquer oitava.
+func definir_oitava_livre(livre: bool) -> void:
+	_afinador.oitava_livre = livre
+
+
 func alternar_afinador() -> void:
 	_afinador.visible = not _afinador.visible
 

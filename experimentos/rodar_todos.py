@@ -11,7 +11,7 @@ from pathlib import Path
 PASTA = Path(__file__).resolve().parent
 sys.path.insert(0, str(PASTA))
 SCRIPTS = ["e01_sinteticos", "e02_notas_reais", "e03_articulacao", "e04_metodos_f0", "e05_parametros", "e06_condicoes",
-           "e07_erros", "e08_latencia", "e09_interrupcoes", "e10_filtros"]
+           "e07_erros", "e08_latencia", "e09_interrupcoes", "e10_filtros", "e11_oitava_livre"]
 
 if __name__ == "__main__":
     args = sys.argv[1:]

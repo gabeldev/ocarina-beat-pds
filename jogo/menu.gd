@@ -9,6 +9,7 @@ signal continuar
 signal ouvir_de_novo
 signal menu_inicial
 signal ritmo(exigir: bool)
+signal oitava(livre: bool)
 
 const AMBAR := Color("E9A93A")
 const CREME := Color("F3E9D8")
@@ -16,6 +17,7 @@ const PAINEL := Color(0.10, 0.14, 0.21, 0.82)
 
 var usar_microfone := true  # false = demonstração (o serviço simula a canção)
 var exigir_ritmo := false  # espelha o estado do serviço
+var oitava_livre := false  # só a nota importa, não a oitava (assobio e outros instrumentos)
 var tela := "inicio"
 var _cancoes: Array = []
 var _aprendidas: Array = []
@@ -82,6 +84,7 @@ func mostrar(qual: String) -> void:
 			_botao("Tocar livre", func(): _fechar(); livre.emit())
 			_botao(_texto_entrada(), _trocar_entrada)
 			_botao(_texto_ritmo(), _trocar_ritmo)
+			_botao(_texto_oitava(), _trocar_oitava)
 			_botao("Sair", func(): get_tree().quit())
 		"cancoes":
 			_titulo("Aprender", "Escolha uma canção")
@@ -96,6 +99,7 @@ func mostrar(qual: String) -> void:
 			_botao("Ouvir a canção de novo", func(): _fechar(); ouvir_de_novo.emit())
 			_botao("Trocar de canção", func(): mostrar("cancoes"))
 			_botao(_texto_ritmo(), _trocar_ritmo)
+			_botao(_texto_oitava(), _trocar_oitava)
 			_botao("Menu inicial", func(): mostrar("inicio"); menu_inicial.emit())
 	await get_tree().process_frame
 	var primeiro := _caixa.get_children().filter(func(n): return n is Button)
@@ -132,6 +136,24 @@ func _texto_ritmo() -> String:
 func _trocar_ritmo() -> void:
 	exigir_ritmo = not exigir_ritmo
 	ritmo.emit(exigir_ritmo)
+	mostrar(tela)
+
+
+func definir_oitava(livre: bool) -> void:
+	if livre == oitava_livre:
+		return
+	oitava_livre = livre
+	if visible and tela in ["inicio", "pausa"]:
+		mostrar(tela)
+
+
+func _texto_oitava() -> String:
+	return "Oitava: " + ("qualquer (assobio, outros instrumentos)" if oitava_livre else "da flauta")
+
+
+func _trocar_oitava() -> void:
+	oitava_livre = not oitava_livre
+	oitava.emit(oitava_livre)
 	mostrar(tela)
 
 
