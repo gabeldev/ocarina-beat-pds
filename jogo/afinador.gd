@@ -171,10 +171,12 @@ func _desenhar_tracado(fonte: Font) -> void:
 		if is_nan(m):
 			anterior = Vector2.INF
 			continue
+		if oitava_livre:  # sem oitava, desenha na oitava mais próxima do centro
+			m -= 12.0 * roundf((m - _centro) / 12.0)
 		var p := Vector2(r.end.x - (t - s[0]) / JANELA_S * r.size.x, _y(m))
-		if p.y < r.position.y or p.y > r.end.y:
-			anterior = Vector2.INF
-			continue
+		var fora := p.y < r.position.y or p.y > r.end.y
+		if fora:  # longe demais da nota esperada: fica preso na borda, em vez de sumir
+			p.y = clampf(p.y, r.position.y + 2, r.end.y - 2)
 		var forca := clampf((float(s[2]) + 50.0) / 30.0, 0.25, 1.0)
 		# compara com a nota esperada quando o som foi medido, ou com a que acabara de ser aceita
 		# (o jogo aceita a nota no começo; o resto dela, sustentada, também está certo)
@@ -183,6 +185,10 @@ func _desenhar_tracado(fonte: Font) -> void:
 		var certo := esp < 0 or _dist(m, esp) * 100.0 <= TOLERANCIA_CENTS \
 			or (ace >= 0 and _dist(m, ace) * 100.0 <= TOLERANCIA_CENTS)
 		var cor := Color(VERDE if certo else VERMELHO, forca)
+		if fora:
+			draw_circle(p, 2.2, Color(VERMELHO, forca), true, -1, true)
+			anterior = Vector2.INF
+			continue
 		if anterior != Vector2.INF and p.x - anterior.x < 0.15 / JANELA_S * r.size.x:
 			draw_line(anterior, p, cor, 2.5, true)
 		else:

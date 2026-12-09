@@ -331,11 +331,17 @@ func _ao_nivel(d: Dictionary) -> void:
 
 
 func _ao_divergencia(d: Dictionary) -> void:
-	var txt := "Esperava %s, tocou %s" % [d.esperada, d.tocada]
+	var txt := "Esperava %s, tocou %s" % [_nome_da_nota(d.esperada), _nome_da_nota(d.tocada)]
 	if d.motivo == "ritmo":
 		txt = "Ritmo diferente na nota %d" % (int(d.posicao) + 1)
 	hud.mensagem(txt, "erro")
 	hud.progresso(0)
+
+
+## "D6" -> "RÉ6"; sem oitava, só "RÉ" (a oitava que o serviço usa ali é a de referência, não a tocada).
+func _nome_da_nota(nome: String) -> String:
+	var pt: String = hud._solfejo(nome)
+	return pt if menu.oitava_livre else pt + nome.lstrip("ABCDEFG#")
 
 
 func _celebrar(id: String, txt: String) -> void:
