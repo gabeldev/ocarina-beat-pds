@@ -61,11 +61,27 @@ class Servidor:
         self._ganho_fixo = ganho  # para testes; senão o controle é criado ao abrir o microfone
         self.ganho = None
         self._reaberto_em = 0.0  # última vez que o microfone travado foi reaberto
+        # contadores do resumo periódico no log (diagnóstico de travamentos)
+        self._conta = {"blocos": 0, "vazios": 0, "enviados": 0}
+        self._resumo_em = time.time()
 
     # --- saída ---
     def enviar(self, tipo, **dados):
         msg = json.dumps({"tipo": tipo, **dados}, ensure_ascii=False)
         self.tx.sendto(msg.encode(), self.destino)
+        self._conta["enviados"] += 1
+        if tipo == "erro":
+            registrar(f"erro enviado ao jogo: {dados.get('mensagem')}")
+
+    def _resumir(self):
+        """A cada minuto, uma linha no log: blocos de áudio, esperas sem bloco e eventos enviados."""
+        if time.time() - self._resumo_em < RESUMO_S:
+            return
+        self._resumo_em = time.time()
+        c = self._conta
+        registrar(f"resumo: modo={self.modo} dificuldade={self.dificuldade} microfone={self._microfone is not None} "
+                  f"fonte={self.fonte is not None} blocos={c['blocos']} vazios={c['vazios']} enviados={c['enviados']}")
+        self._conta = {k: 0 for k in c}
 
     def estado(self):
         self.enviar("estado", modo=self.modo, alvo=self.alvo, instrumento=self.instrumento,
@@ -129,6 +145,7 @@ class Servidor:
         self.jogo = self._jogo(modo, alvo)
         if self.proc:  # recomeça o histórico de notas junto com o jogo
             self.proc = self._processador(self.proc.fs)
+            self._t_nivel = -1.0  # o tempo do processador novo volta a zero; sem isso o "nivel" some
         self.estado()
 
     def _iniciar_fonte(self, fs, blocos, ao_vivo=False):
@@ -140,7 +157,8 @@ class Servidor:
         self.estado()
 
     def _abrir_microfone(self, dispositivo=None):
-        fs, blocos, _ = fontes.microfone(dispositivo, sem_bloquear=True)
+        fs, blocos, info = fontes.microfone(dispositivo, sem_bloquear=True)
+        registrar(f"microfone aberto: {info.nome if hasattr(info, 'nome') else dispositivo} a {fs} Hz")
         self._microfone = {"dispositivo": dispositivo}
         self._iniciar_fonte(fs, blocos, ao_vivo=True)
         self.ganho = self._ganho_fixo or ControleGanho()
@@ -228,7 +246,9 @@ class Servidor:
         try:
             bloco = next(self.fonte)
             if bloco is None:  # microfone sem bloco novo ainda (a espera curta já aconteceu na fila)
+                self._conta["vazios"] += 1
                 return
+            self._conta["blocos"] += 1
         except StopIteration:
             self.proc.finalizar()
             for ev in self.jogo.atualizar(self.proc.notas, self.proc.tempo):
@@ -238,6 +258,7 @@ class Servidor:
         except fontes.MicrofoneParado:
             # o driver travou (acontece com o PipeWire): reabre o microfone, no máximo a cada 5 s
             if time.time() - self._reaberto_em >= REABRIR_MICROFONE_S:
+                registrar("microfone parado: reabrindo")
                 self._reaberto_em = time.time()
                 try:
                     return self._abrir_microfone(self._microfone["dispositivo"])
@@ -266,6 +287,7 @@ class Servidor:
                         nome=None if q.midi is None else nome_nota(int(round(q.midi))))
 
     def _falha_microfone(self, e):
+        registrar(f"microfone desligado: {type(e).__name__}: {e}")
         self.fonte, self._microfone = None, None
         self.enviar("erro", mensagem=f"microfone: {type(e).__name__}: {e}")
         self.estado()
@@ -276,6 +298,7 @@ class Servidor:
         while self.ativo and (fim is None or time.time() < fim):
             self._ler_comandos()
             self._enviar_agendados()
+            self._resumir()
             if self.fonte is not None:
                 self._passo()
             else:
@@ -291,11 +314,23 @@ def _pasta_do_executavel():
     return Path(sys.executable).resolve().parent.parent if getattr(sys, "frozen", False) else None
 
 
+RESUMO_S = 60.0
+
+
+def registrar(texto):
+    """Uma linha com data e hora na saída (no executável, o servidor.log)."""
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), texto, flush=True)
+
+
 def main(argv=None):
     jogo = _pasta_do_executavel()
     if jogo is not None:  # sem terminal: a saída vai para um log ao lado do serviço
         log = Path(sys.executable).resolve().parent / "servidor.log"  # <jogo>/servidor/servidor.log
-        sys.stdout = sys.stderr = open(log, "w", encoding="utf-8", buffering=1)
+        # acrescenta (o jogo reabre o serviço quando ele trava, e o log da vez anterior explica o porquê);
+        # passou de 1 MB, recomeça
+        modo = "a" if log.exists() and log.stat().st_size < 1_000_000 else "w"
+        sys.stdout = sys.stderr = open(log, modo, encoding="utf-8", buffering=1)
+        registrar("serviço iniciado")
     padrao = (jogo or Path(__file__).resolve().parents[2]) / "repertorio"
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--eventos", type=int, default=9000)

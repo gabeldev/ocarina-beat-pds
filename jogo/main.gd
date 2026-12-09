@@ -24,6 +24,7 @@ var _em_jogo := false
 var _angulo_menu := 0.6
 var _sem_resposta := false  # o serviço parou de mandar eventos com o microfone ligado
 const SILENCIO_SERVICO_MS := 3000  # com o microfone ligado chegam ~20 eventos "nivel" por segundo
+const REINICIAR_SERVICO_MS := 8000  # mudo por tanto tempo: o jogo fecha e reabre o serviço que ele abriu
 const INTERVALO_RESSINC_MS := 3000  # microfone que não abre: tenta de novo só de tempos em tempos
 var _ultima_ressinc_ms := -INTERVALO_RESSINC_MS
 var _pid_servidor := -1  # serviço aberto pelo próprio jogo (versão empacotada)
@@ -311,14 +312,31 @@ func _ressincronizar() -> void:
 func _vigiar_servico() -> void:
 	if not (_em_jogo and _microfone_ativo and menu.usar_microfone) or Ponte.ultimo_contato_ms < 0:
 		return
-	var parado := Time.get_ticks_msec() - Ponte.ultimo_contato_ms > SILENCIO_SERVICO_MS
+	var mudo_ms := Time.get_ticks_msec() - Ponte.ultimo_contato_ms
+	var parado := mudo_ms > SILENCIO_SERVICO_MS
 	if parado and not _sem_resposta:
 		_sem_resposta = true
-		hud.mensagem("Sem resposta do serviço Python: reinicie o servidor", "erro")
+		if _pid_servidor > 0:
+			hud.mensagem("Serviço de áudio sem resposta: aguarde…", "erro")
+		else:  # no editor o serviço é aberto à mão
+			hud.mensagem("Sem resposta do serviço Python: reinicie-o no terminal", "erro")
 		_conectado = false
 		_pedir_estado()
+	elif parado and _pid_servidor > 0 and mudo_ms > REINICIAR_SERVICO_MS:
+		_reiniciar_servidor()
 	elif not parado and _sem_resposta:
 		_sem_resposta = false
+
+
+## O serviço que o jogo abriu travou ou fechou: fecha e abre de novo. Ao subir, ele anuncia o
+## estado, e _ao_estado manda de novo o modo, a canção, a dificuldade e o microfone.
+func _reiniciar_servidor() -> void:
+	hud.mensagem("Reiniciando o serviço de áudio…", "info")
+	if OS.is_process_running(_pid_servidor):
+		OS.kill(_pid_servidor)
+	_pid_servidor = -1
+	Ponte.ultimo_contato_ms = Time.get_ticks_msec() + 10000  # o novo leva alguns segundos para subir (numpy, scipy)
+	_abrir_servidor()
 
 
 func _atualizar_modo() -> void:

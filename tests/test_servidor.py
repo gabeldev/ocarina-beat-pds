@@ -233,6 +233,16 @@ def test_microfone_travado_e_reaberto(ambiente, microfone_falso):
     assert est["ouvindo"] is True and est["microfone"] is True
 
 
+def test_nivel_continua_depois_de_trocar_de_cancao(ambiente, microfone_falso):
+    # o processador novo recomeça o tempo em zero: o "nivel" (o pulso que o jogo vigia) não pode sumir
+    s, o = ambiente
+    comandar(s, cmd="microfone")
+    assert any(m["tipo"] == "nivel" for m in coletar(o, lambda m: False, limite_s=2.0))  # ~7 s de áudio
+    comandar(s, cmd="aprender", id="teste")
+    coletar(o, lambda m: m["tipo"] == "estado")
+    assert any(m["tipo"] == "nivel" for m in coletar(o, lambda m: False, limite_s=0.4))
+
+
 def test_comando_dificuldade(ambiente):
     s, o = ambiente
     comandar(s, cmd="dificuldade", nivel="facil")
