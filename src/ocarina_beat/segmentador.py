@@ -155,9 +155,11 @@ class Segmentador:
         c = self._cand
         # depois de silêncio, candidatos até 1 semitom do primeiro são o ataque se acomodando (o "tu"
         # começa baixo; o rótulo sai da mediana). Colada na nota anterior, só o mesmo semitom: a nota
-        # de passagem da troca de dedos não pode se juntar à nota seguinte
+        # de passagem da troca de dedos não pode se juntar à nota seguinte. "Mesmo semitom" é até meio
+        # semitom da mediana dos candidatos, e não o mesmo arredondamento: um instrumento afinado ~50
+        # cents fora (ocarina, voz) com vibrato cruza a fronteira do arredondamento a cada quadro
         if a:
-            mesma = c and int(round(c[0].midi)) == m
+            mesma = c and abs(q.midi - float(np.median([x.midi for x in c]))) <= 0.5
         else:
             mesma = c and abs(q.midi - c[0].midi) <= 1.0
         self._cand = c + [q] if mesma else [q]

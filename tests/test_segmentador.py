@@ -129,3 +129,12 @@ def test_sopro_oscilando_na_nota_longa_nao_vira_reataque():
     # gravação real (Lá5 longo da Zelda's Lullaby): o sopro cai ~12 dB e volta, sem parar o som
     rms = [0.13] * 10 + [0.06, 0.04, 0.031, 0.04, 0.06] + [0.11] * 10
     assert [x.midi for x in segmentar(Q([81] * 25, rms), 0.1)] == [81]
+
+
+def test_troca_para_nota_desafinada_com_vibrato_na_fronteira_do_semitom():
+    # ocarina ~45 cents baixa: o Lá oscila em 80,55 ± 0,1 e cruza o arredondamento (80/81) a cada
+    # quadro; colada na nota anterior, a troca ainda precisa ser confirmada
+    la = [80.45 + 0.2 * (i % 2) for i in range(14)]
+    notas = segmentar(Q([76.55] * 14 + la, hop=HOP / FS), HOP / FS)
+    assert len(notas) == 2
+    assert np.allclose([n.midi + n.cents_medio / 100 for n in notas], [76.55, 80.55], atol=0.06)
