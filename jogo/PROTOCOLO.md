@@ -23,6 +23,7 @@ No Godot, adicione `jogo/ponte.gd` como Autoload chamado `Ponte`; ele já conver
 | `ouvir` | `id` (opcional: canção atual), `bpm` (100) | Toca a canção de referência pelo alto-falante. O microfone fica mudo enquanto isso. |
 | `ritmo` | `ativo` (true/false) | Exige o ritmo proporcional, além das notas. |
 | `oitava` | `livre` (true/false) | Ignora a oitava: só a nota importa (assobio, outros instrumentos). A busca da f0 vai de 80 a 4000 Hz. |
+| `dificuldade` | `nivel` (`facil`/`dificil`) | Fácil: só o desenho da melodia (intervalos) importa, em qualquer tom e oitava; a primeira nota define o tom, ajustado pela média dos desvios. Difícil (padrão): as notas certas. |
 | `sons` | `ativo` (true/false) | Liga ou desliga os sons do jogo (referência, canção reconhecida, sucesso, erro). |
 | `estado` | | Pede o evento `estado`. |
 | `cancoes` | | Pede o evento `cancoes`. |
@@ -34,7 +35,7 @@ Todos têm `tipo`. Tempos `t` em segundos desde o início da fonte de áudio.
 
 | `tipo` | Campos | Quando |
 | --- | --- | --- |
-| `estado` | `modo`, `alvo`, `instrumento`, `ouvindo`, `microfone`, `ganho_automatico`, `sons`, `ritmo`, `oitava_livre`, `aprendidas` | Ao iniciar e quando algo muda. |
+| `estado` | `modo`, `alvo`, `instrumento`, `ouvindo`, `microfone`, `ganho_automatico`, `sons`, `ritmo`, `oitava_livre`, `dificuldade`, `aprendidas` | Ao iniciar e quando algo muda. |
 | `cancoes` | `lista`: `[{id, nome, notas, beats, reconhecer_primeiras}]` | Resposta a `cancoes`. |
 | `nivel` | `t`, `dbfs`, `midi`, `nome` | ~20 vezes por segundo. `midi` e `nome` são `null` quando não há tom. Serve para animar o personagem. |
 | `nota` | `t`, `midi`, `nome`, `cents` | Uma nota nova foi confirmada. |

@@ -308,3 +308,64 @@ def test_livre_mostra_a_nota_do_repertorio_dentro_da_tolerancia(oitava_livre):
     longe = NotaDetectada(base + 1, 3.0, 3.4, 0.0)  # um semitom inteiro acima: é outra nota
     ev = [e for e in j.atualizar([alta, longe], 4.0) if e.tipo == "nota"]
     assert ev[0].dados["nome"][:-1] == nome_nota(base + 1)[:-1]
+
+
+def _em_outro_tom(c, desloc, bpm=100):
+    """A canção deslocada `desloc` semitons (pode ser fracionário: fora da afinação de Lá 440)."""
+    seg = 60.0 / bpm
+    partes = []
+    for n in c["notes"]:
+        d = n["beats"] * seg
+        partes += [0.25 * audio.nota(n["midi"] + desloc, max(d - 0.06, 0.05), vibrato=False) / 1.12,
+                   np.zeros(int(0.06 * FS))]
+    return np.concatenate(partes)
+
+
+def _rodar_dificuldade(rep, modo, alvo, x, dificuldade):
+    x = np.concatenate([np.zeros(FS // 2), x, np.zeros(FS)])
+    x = x + 0.003 * np.random.default_rng(5).standard_normal(len(x))
+    facil = dificuldade == "facil"
+    p, j, ev = Processador(FS, faixa_larga=facil), Jogo(rep, modo, alvo, dificuldade=dificuldade), []
+    for i in range(0, len(x), 512):
+        p.alimentar(x[i : i + 512])
+        ev += j.atualizar(p.notas, p.tempo)
+    p.finalizar()
+    return ev + j.atualizar(p.notas, p.tempo)
+
+
+@pytest.mark.parametrize("desloc", [-7, 5.45, 12])
+def test_facil_reconhece_em_qualquer_tom(desloc):
+    # assobio ou outro instrumento num tom qualquer (até fora de Lá 440): só o desenho da melodia importa
+    rep = carregar_repertorio(REP)
+    for c in rep:
+        ev = _rodar_dificuldade(rep, "livre", None, _em_outro_tom(c, desloc), "facil")
+        assert [e.dados["id"] for e in ev if e.tipo == "reconhecida"][:1] == [c["id"]], c["id"]
+        ev = _rodar_dificuldade(rep, "aprender", c["id"], _em_outro_tom(c, desloc), "facil")
+        assert "completa" in tipos(ev) and "divergencia" not in tipos(ev), c["id"]
+
+
+def test_dificil_outro_tom_nao_vale():
+    rep = carregar_repertorio(REP)
+    ev = _rodar_dificuldade(rep, "livre", None, _em_outro_tom(rep[0], 5), "dificil")
+    assert "reconhecida" not in tipos(ev)
+
+
+def test_facil_primeira_nota_desafinada_nao_desloca_a_cancao():
+    # Lá-Ré-Mi (em vez de Lá-Ré-Fá) com o 1º Lá 38 cents baixo: ancorar o tom só nele levaria o Mi a
+    # passar por Fá; com o tom ajustado pela média das notas, não passa (caso real do E12)
+    toc = [(81, -38), (74, 5), (76, 13), (81, -3), (74, 11), (76, 0)]
+    alvo = {"id": "tempo", "nome": "Tempo", "reconhecer_primeiras": 6,
+            "notes": [{"midi": m, "beats": 1} for m in (81, 74, 77, 81, 74, 77)]}
+    notas = [NotaDetectada(m, 1.0 + 0.6 * i, 1.5 + 0.6 * i, c) for i, (m, c) in enumerate(toc)]
+    assert "reconhecida" not in tipos(Jogo([alvo], "livre", dificuldade="facil").atualizar(notas, 6.0))
+    certas = [NotaDetectada(m + (1 if m == 76 else 0), n.inicio, n.fim, n.cents_medio) for n, (m, _) in zip(notas, toc)]
+    assert "reconhecida" in tipos(Jogo([alvo], "livre", dificuldade="facil").atualizar(certas, 6.0))
+
+
+def test_facil_aprender_intervalo_errado_diverge():
+    j = Jogo([CANCAO], "aprender", "teste", dificuldade="facil")
+    base = [m for m, _ in [(74, 1), (77, 1), (79, 2), (77, 1)]]
+    ev = executar(j, [(m + 3, 1) for m in base[:2]] + [(base[2] + 4, 2)])  # 3ª nota um semitom acima
+    assert "divergencia" in tipos(ev) and "completa" not in tipos(ev)
+    j = Jogo([CANCAO], "aprender", "teste", dificuldade="facil")
+    assert "completa" in tipos(executar(j, [(m + 3, 1) for m in base]))

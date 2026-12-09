@@ -47,6 +47,7 @@ class Servidor:
         self.modo, self.alvo = "livre", None
         self.ritmo = EXIGIR_RITMO  # exigir o ritmo proporcional (opção do menu do jogo)
         self.oitava_livre = False  # só a classe da nota importa: assobio e outros instrumentos (opção do menu)
+        self.dificuldade = "dificil"  # "facil": só o desenho da melodia (intervalos), em qualquer tom
         self.jogo = self._jogo("livre")
         self.fonte = self.proc = None
         self._t_nivel = -1.0
@@ -70,7 +71,7 @@ class Servidor:
         self.enviar("estado", modo=self.modo, alvo=self.alvo, instrumento=self.instrumento,
                     ouvindo=self.fonte is not None, microfone=self._microfone is not None and self.fonte is not None,
                     ganho_automatico=bool(self.ganho and self.ganho.ativo),
-                    sons=self.sons, ritmo=self.ritmo, oitava_livre=self.oitava_livre,
+                    sons=self.sons, ritmo=self.ritmo, oitava_livre=self.oitava_livre, dificuldade=self.dificuldade,
                     aprendidas=sorted(self.jogo.aprendidas))
 
     # --- som do jogo ---
@@ -112,13 +113,15 @@ class Servidor:
 
     # --- comandos ---
     def _jogo(self, modo, alvo=None):
-        j = Jogo(self.rep, modo, alvo, exigir_ritmo=self.ritmo, oitava_livre=self.oitava_livre)
+        j = Jogo(self.rep, modo, alvo, exigir_ritmo=self.ritmo, oitava_livre=self.oitava_livre,
+                 dificuldade=self.dificuldade)
         if getattr(self, "jogo", None) is not None:
             j.aprendidas |= self.jogo.aprendidas  # trocar de modo ou de entrada não apaga o que foi aprendido
         return j
 
     def _processador(self, fs):
-        return Processador(fs, self.instrumento, oitava_livre=self.oitava_livre)
+        facil = self.dificuldade == "facil"
+        return Processador(fs, self.instrumento, oitava_livre=self.oitava_livre and not facil, faixa_larga=facil)
 
     def _novo_jogo(self, modo, alvo=None):
         self.modo, self.alvo = modo, alvo
@@ -181,6 +184,12 @@ class Servidor:
             elif cmd == "oitava":
                 self.oitava_livre = bool(msg.get("livre", True))
                 self._novo_jogo(self.modo, self.alvo)  # refaz a busca da f0 e o repertório comparado
+            elif cmd == "dificuldade":
+                nivel = msg.get("nivel")
+                if nivel not in ("facil", "dificil"):
+                    return self.enviar("erro", mensagem=f"dificuldade desconhecida: {nivel!r}")
+                self.dificuldade = nivel
+                self._novo_jogo(self.modo, self.alvo)
             elif cmd == "sons":
                 self.sons = bool(msg.get("ativo", True))
                 self.estado()
@@ -293,12 +302,14 @@ def main(argv=None):
     ap.add_argument("--instrumento", choices=sorted(INSTRUMENTOS), default=PADRAO)
     ap.add_argument("--mudo", action="store_true", help="não toca sons (referência, reações, erro)")
     ap.add_argument("--oitava-livre", action="store_true", help="ignora a oitava (assobio, outros instrumentos)")
+    ap.add_argument("--facil", action="store_true", help="modo fácil: só o desenho da melodia, em qualquer tom")
     args = ap.parse_args(argv)
     rep = carregar_repertorio(args.repertorio)
     if not rep:
         raise SystemExit(f"repertório vazio em {args.repertorio} (rode experimentos/gerar_repertorio.py)")
     s = Servidor(rep, args.instrumento, args.eventos, args.comandos, sons=not args.mudo)
     s.oitava_livre = args.oitava_livre
+    s.dificuldade = "facil" if args.facil else "dificil"
     s.jogo = s._jogo("livre")
     print(f"Eventos -> 127.0.0.1:{args.eventos} | comandos <- 127.0.0.1:{args.comandos} (Ctrl+C para sair)")
     try:

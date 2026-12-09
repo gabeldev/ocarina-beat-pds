@@ -98,6 +98,11 @@ func afinar(midi, dbfs: float) -> void:
 	_afinador.amostra(midi, dbfs)
 
 
+## Modo fácil: a canção pode estar em qualquer tom, então o afinador não marca a nota esperada.
+func definir_facil(facil: bool) -> void:
+	_afinador.facil = facil
+
+
 ## Modo sem oitava: o afinador aceita a nota esperada em qualquer oitava.
 func definir_oitava_livre(livre: bool) -> void:
 	_afinador.oitava_livre = livre

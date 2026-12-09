@@ -29,6 +29,7 @@ var _centro := 81.0  # nota no meio do traçado (suavizada)
 var _esperada := -1
 var _aceita := -1  # a nota que acabou de ser aceita: continua certa enquanto o jogador a sustenta
 var oitava_livre := false  # só a classe da nota importa (assobio, outros instrumentos)
+var facil := false  # fácil: a canção vale em qualquer tom, então não há nota esperada absoluta para marcar
 
 
 func _ready() -> void:
@@ -39,7 +40,7 @@ func _ready() -> void:
 ## midi: altura do quadro (null = sem tom); dbfs: nível do quadro.
 func amostra(midi, dbfs: float) -> void:
 	var m := NAN if midi == null else float(midi)
-	_historico.append([_agora(), m, dbfs, _esperada, _aceita])
+	_historico.append([_agora(), m, dbfs, -1 if facil else _esperada, -1 if facil else _aceita])
 	if not is_nan(m):
 		_midi = m
 
@@ -67,7 +68,7 @@ func _process(dt: float) -> void:
 	_presenca = lerpf(_presenca, 1.0 if ultimo_tom else 0.0, 1.0 - exp(-dt * 10.0))
 	if not is_nan(_midi):
 		_ponteiro = lerpf(_ponteiro, (_midi - roundf(_midi)) * 100.0, 1.0 - exp(-dt * 14.0))
-	var alvo_centro := float(_perto(_esperada)) if _esperada >= 0 else (_midi if not is_nan(_midi) else _centro)
+	var alvo_centro := float(_perto(_esperada)) if _esperada >= 0 and not facil else (_midi if not is_nan(_midi) else _centro)
 	_centro = lerpf(_centro, alvo_centro, 1.0 - exp(-dt * 4.0))
 	queue_redraw()
 
@@ -155,7 +156,7 @@ func _desenhar_tracado(fonte: Font) -> void:
 		if natural:
 			draw_string(fonte, Vector2(r.position.x - 40, y + 4), nome, HORIZONTAL_ALIGNMENT_RIGHT, 34, 10, Color(CREME, 0.7))
 	# nota esperada (Aprender) com a faixa de tolerância do jogo
-	if _esperada >= 0:
+	if _esperada >= 0 and not facil:
 		var esperada := _perto(_esperada)
 		var y0 := clampf(_y(esperada + TOLERANCIA_CENTS / 100.0), r.position.y, r.end.y)
 		var y1 := clampf(_y(esperada - TOLERANCIA_CENTS / 100.0), r.position.y, r.end.y)

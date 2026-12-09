@@ -22,6 +22,10 @@ MIN_RAZAO_TOCADA = 1.2  # tocado, o mais longo precisa durar pelo menos 1,2x o m
 MAX_DISTORCAO = 3.0  # nenhuma relação entre dois intervalos pode ficar distorcida mais que 3x
 EXIGIR_RITMO = False  # só as notas decidem; True volta a exigir o ritmo proporcional
 TOL_AFINACAO = 0.7  # semitons: a nota tocada vale como a esperada se estiver até 70 cents dela
+# modo fácil (intervalos): o tom é ajustado pela média dos desvios das notas casadas, e cada nota precisa
+# ficar mais perto desse ajuste. O ajuste já absorve parte do erro; com 70 cents, uma 1ª nota desafinada
+# deslocava a canção inteira e um Mi passava por Fá (E12).
+TOL_RELATIVA = 0.5
 
 
 def altura(nota):
@@ -57,8 +61,20 @@ def passagem(nota, anterior, proxima, usar_duracao=True):
     return any(abs(h - (m + d)) <= TOL_AFINACAO for m in (anterior, proxima) for d in (-12, 12))  # oitava
 
 
-def _casar(notas, i, midis):
-    """Índices das notas que casam com `midis` a partir de notas[i], pulando passagens; ou None."""
+def _casar(notas, i, midis, relativo=False):
+    """Índices das notas que casam com `midis` a partir de notas[i], pulando passagens; ou None.
+
+    `relativo` (modo fácil): a canção é transposta para começar na altura de notas[i], de modo que
+    só os intervalos entre as notas (o desenho da melodia) importam, em qualquer tom e oitava."""
+    if relativo:
+        desloc = altura(notas[i]) - midis[0]
+        idx = _casar(notas, i, [m + desloc for m in midis])
+        if idx is None:
+            return None
+        # o tom de quem toca é a média dos desvios (a 1ª nota sozinha pode ser um ataque desafinado)
+        desvios = [altura(notas[j]) - m for j, m in zip(idx, midis)]
+        media = sum(desvios) / len(desvios)
+        return idx if all(abs(d - media) <= TOL_RELATIVA for d in desvios) else None
     conta = lambda nota, m: bate(nota, m) and nota.duracao >= MIN_NOTA_S
     if not conta(notas[i], midis[0]):
         return None
@@ -119,10 +135,11 @@ def _erro_ritmo(notas, esperado):
     return float(np.max(np.abs(ioi / ioi.sum() - esp / esp.sum()) / (esp / esp.sum())))
 
 
-def reconhecer(notas, repertorio, exigir_ritmo=EXIGIR_RITMO):
+def reconhecer(notas, repertorio, exigir_ritmo=EXIGIR_RITMO, relativo=False):
     """Devolve o melhor Resultado (menor erro de ritmo) ou None.
 
-    Procura o trecho em qualquer posição de `notas`, para tolerar notas soltas antes.
+    Procura o trecho em qualquer posição de `notas`, para tolerar notas soltas antes. Com `relativo`
+    (modo fácil), compara os intervalos: a canção pode começar em qualquer nota.
     """
     melhor = None
     for c in repertorio:
@@ -131,7 +148,7 @@ def reconhecer(notas, repertorio, exigir_ritmo=EXIGIR_RITMO):
         midis = [a["midi"] for a in alvo]
         beats = [a["beats"] for a in alvo]
         for i in range(len(notas) - n + 1):
-            idx = _casar(notas, i, midis)
+            idx = _casar(notas, i, midis, relativo)
             if idx is None:
                 continue
             trecho = [notas[k] for k in idx]

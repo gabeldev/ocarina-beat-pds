@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .notas import dobrar_oitava, nome_nota
-from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, altura, bate, passagem, reconhecer, relacao_ok
+from .reconhecedor import EXIGIR_RITMO, MAX_PULOS, TOL_AFINACAO, TOL_RELATIVA, altura, bate, passagem, reconhecer, relacao_ok
 
 REPETIR_APOS_S = 8.0  # modo livre: a mesma canção só é reconhecida de novo depois disso
 CONTINUACAO_S = 1.0  # aprender: depois de completar, notas emendadas (pausa menor) são o resto da canção
@@ -44,7 +44,12 @@ class Evento:
 
 
 class Jogo:
-    def __init__(self, repertorio, modo="livre", alvo=None, exigir_ritmo=EXIGIR_RITMO, oitava_livre=False):
+    def __init__(self, repertorio, modo="livre", alvo=None, exigir_ritmo=EXIGIR_RITMO, oitava_livre=False,
+                 dificuldade="dificil"):
+        # fácil: só o desenho da melodia (intervalos) importa, em qualquer tom e oitava;
+        # difícil: as notas certas (com `oitava_livre`, em qualquer oitava)
+        self.relativo = dificuldade == "facil"
+        oitava_livre = oitava_livre and not self.relativo  # dobrar a oitava estragaria os intervalos
         # sem oitava, as canções são comparadas dobradas na mesma oitava que as notas tocadas
         self.oitava_livre = oitava_livre
         repertorio = [sem_oitava(c) for c in repertorio] if oitava_livre else repertorio
@@ -66,6 +71,12 @@ class Jogo:
         self._onsets = []
         self._aceitas = []  # índices (na lista de notas) das notas aceitas na tentativa
         self._pulos = 0  # notas de passagem ignoradas desde a última aceita
+        self._desloc = 0.0  # fácil: semitons entre a canção e o tom de quem toca (média dos desvios aceitos)
+        self._desvios = []
+
+    def _esperada(self, k):
+        """Altura esperada da k-ésima nota da tentativa (no fácil, transposta para o tom do jogador)."""
+        return self.alvo["notes"][k]["midi"] + self._desloc
 
     def atualizar(self, notas, t):
         """`notas`: todas as notas até agora (fechadas + em andamento). Devolve os eventos novos."""
@@ -75,10 +86,10 @@ class Jogo:
             if self.modo == "aprender":
                 # no modo aprender a nota esperada é conhecida: se a tocada estiver dentro da
                 # tolerância, mostra a esperada (um Dó5 alto não aparece como Dó#5 na tela)
-                esperado = self.alvo["notes"][self._idx]["midi"]
-                if bate(n, esperado):
-                    midi = esperado
-            else:
+                esperado = self._esperada(self._idx)
+                if (not self.relativo or self._idx > 0) and bate(n, esperado, TOL_RELATIVA if self.relativo else TOL_AFINACAO):
+                    midi = int(round(esperado))
+            elif not self.relativo:
                 # no modo livre vale o mesmo com a nota mais próxima do repertório: o assobio raramente
                 # está afinado em Lá 440, e um Ré aceito pelo reconhecedor não deve aparecer como Ré#
                 perto = min(self._notas_rep, key=lambda m: abs(altura(n) - m), default=None)
@@ -102,7 +113,7 @@ class Jogo:
     # --- modo livre ---
     def _livre(self, notas, t):
         hist = [n for n in notas[-HISTORICO_LIVRE:] if n.inicio > self._corte]  # custo fixo por bloco
-        r = reconhecer(hist, self.rep, self.exigir_ritmo)
+        r = reconhecer(hist, self.rep, self.exigir_ritmo, self.relativo)
         if r is None:
             return []
         self._corte = hist[-1].inicio  # consome tudo até aqui, evita disparar duas vezes
@@ -113,21 +124,24 @@ class Jogo:
 
     # --- modo aprender ---
     def _divergir(self, n, tipo, **extra):
-        esperada = self.alvo["notes"][self._idx]["midi"]
+        esperada = int(round(self._esperada(self._idx)))
         ev = Evento("divergencia", n.inicio, {"motivo": tipo, "posicao": self._idx, "esperada": nome_nota(esperada), "tocada": nome_nota(n.midi), **extra})
         self._reiniciar()
         return ev
 
     def _conferir(self, n, todas=None, i_nota=None):
         notas = self.alvo["notes"]
-        if not bate(n, notas[self._idx]["midi"]):
+        if self.relativo and self._idx == 0:
+            self._desloc = altura(n) - notas[0]["midi"]  # fácil: a primeira nota escolhe o tom
+        tol = TOL_RELATIVA if self.relativo and self._idx > 0 else TOL_AFINACAO
+        if not bate(n, self._esperada(self._idx), tol):
             if (self._idx > 0 and self._pulos < MAX_PULOS
-                    and passagem(n, notas[self._idx - 1]["midi"], notas[self._idx]["midi"], usar_duracao=False)):
+                    and passagem(n, self._esperada(self._idx - 1), self._esperada(self._idx), usar_duracao=False)):
                 self._pulos += 1  # nota de passagem (troca de dedos, nota anterior derivando): ignora
                 return []
             ev = self._divergir(n, "nota")
-            # a nota errada pode ser o começo de uma nova tentativa
-            return [ev] + (self._conferir(n, todas, i_nota) if bate(n, notas[0]["midi"]) else [])
+            # a nota errada pode ser o começo de uma nova tentativa (no fácil, sempre pode)
+            return [ev] + (self._conferir(n, todas, i_nota) if self.relativo or bate(n, notas[0]["midi"]) else [])
         k = len(self._onsets)  # notas já aceitas; esta é a de índice k
         if self.exigir_ritmo and k >= 2:
             # o intervalo que acabou de fechar precisa respeitar a relação com cada um dos anteriores
@@ -143,6 +157,9 @@ class Jogo:
             if not (ok_ioi or ok_dur):
                 escala = ioi.sum() / sum(a["beats"] for a in notas[: k - 1])  # s/batida, só para a mensagem
                 return [self._divergir(n, "ritmo", esperado_s=round(e_novo * escala, 2), tocado_s=round(float(tocado), 2))]
+        if self.relativo:  # o tom é refeito a cada nota aceita: a média dos desvios
+            self._desvios.append(altura(n) - notas[self._idx]["midi"])
+            self._desloc = sum(self._desvios) / len(self._desvios)
         self._onsets.append(n.inicio)
         self._aceitas.append(i_nota)
         self._pulos = 0

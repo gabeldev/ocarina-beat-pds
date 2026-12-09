@@ -17,11 +17,12 @@ SILENCIO_DIGITAL = 1e-4  # RMS (-80 dBFS) abaixo do que um microfone real capta:
 
 class Processador:
     def __init__(self, fs, instrumento=PADRAO, metodo="yin", janela=2048, hop=512, limiar_adaptativo=True,
-                 filtro="fir", oitava_livre=False, **kw_segmentador):
+                 filtro="fir", oitava_livre=False, faixa_larga=False, **kw_segmentador):
         ins = INSTRUMENTOS[instrumento]
         self.fs, self.janela, self.hop = fs, janela, hop
         self.oitava_livre = oitava_livre  # só a classe da nota importa (assobio, outros instrumentos)
-        self.fmin, self.fmax = (FMIN_LIVRE, FMAX_LIVRE) if oitava_livre else (ins.fmin, ins.fmax)
+        # faixa larga: assobio e outros instrumentos (modo sem oitava ou modo fácil, que não dobra a oitava)
+        self.fmin, self.fmax = (FMIN_LIVRE, FMAX_LIVRE) if (oitava_livre or faixa_larga) else (ins.fmin, ins.fmax)
         self.estimador = METODOS[metodo]
         self.segmentador = Segmentador(hop / fs, **kw_segmentador)
         # pré-filtragem passa-faixa (None, "iir" ou "fir"), aplicada a cada bloco antes do enquadramento

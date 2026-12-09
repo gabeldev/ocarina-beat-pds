@@ -123,10 +123,12 @@ class Execucao:
     ms_bloco: list
 
 
-def processar(x, fs, rep, modo="livre", alvo=None, bloco=BLOCO, exigir_ritmo=None, oitava_livre=False, **kw):
+def processar(x, fs, rep, modo="livre", alvo=None, bloco=BLOCO, exigir_ritmo=None, oitava_livre=False,
+              dificuldade="dificil", **kw):
     """Roda o pipeline do jogo bloco a bloco, como ao vivo. `kw` vai para o Processador."""
-    p = Processador(fs, oitava_livre=oitava_livre, **kw)
-    jkw = {"oitava_livre": oitava_livre}
+    facil = dificuldade == "facil"
+    p = Processador(fs, oitava_livre=oitava_livre and not facil, faixa_larga=facil, **kw)
+    jkw = {"oitava_livre": oitava_livre, "dificuldade": dificuldade}
     if exigir_ritmo is not None:
         jkw["exigir_ritmo"] = exigir_ritmo
     j = Jogo(rep, modo, alvo, **jkw) if rep else None

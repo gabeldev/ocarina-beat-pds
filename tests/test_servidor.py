@@ -229,6 +229,18 @@ def test_microfone_travado_e_reaberto(ambiente, microfone_falso):
     assert est["ouvindo"] is True and est["microfone"] is True
 
 
+def test_comando_dificuldade(ambiente):
+    s, o = ambiente
+    comandar(s, cmd="dificuldade", nivel="facil")
+    est = coletar(o, lambda m: m["tipo"] == "estado" and m.get("dificuldade") == "facil")[-1]
+    assert est["dificuldade"] == "facil"
+    comandar(s, cmd="simular", id="teste")
+    msgs = coletar(o, lambda m: m["tipo"] == "fim_audio")
+    assert [m["id"] for m in msgs if m["tipo"] == "reconhecida"] == ["teste"]
+    comandar(s, cmd="dificuldade", nivel="impossivel")
+    assert "dificuldade desconhecida" in coletar(o, lambda m: m["tipo"] == "erro")[-1]["mensagem"]
+
+
 def test_comando_oitava_livre(ambiente):
     s, o = ambiente
     comandar(s, cmd="oitava", livre=True)

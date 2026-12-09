@@ -58,6 +58,7 @@ func _ready() -> void:
 	menu.menu_inicial.connect(_voltar_ao_menu)
 	menu.ritmo.connect(func(exigir): Ponte.enviar("ritmo", {"ativo": exigir}))
 	menu.oitava.connect(_trocar_oitava)
+	menu.dificuldade.connect(_trocar_dificuldade)
 	hud.visible = false
 	hud.titulo("Aguardando o serviço Python…")
 	_abrir_servidor()
@@ -113,6 +114,11 @@ func _modo_leve() -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	print("Visual leve ligado")
+
+
+func _trocar_dificuldade(facil: bool) -> void:
+	Ponte.enviar("dificuldade", {"nivel": "facil" if facil else "dificil"})
+	hud.definir_facil(facil)
 
 
 func _trocar_oitava(livre: bool) -> void:
@@ -269,13 +275,16 @@ func _ao_estado(d: Dictionary) -> void:
 	menu.definir_ritmo(d.get("ritmo", false))
 	menu.definir_oitava(d.get("oitava_livre", false))
 	hud.definir_oitava_livre(menu.oitava_livre)
+	menu.definir_dificuldade(d.get("dificuldade", "dificil") == "facil")
+	hud.definir_facil(menu.facil)
 
 
 ## O serviço reiniciado volta ao modo livre, sem microfone e sem a opção de ritmo; o jogo
 ## percebe pelo "estado" que ele anuncia ao subir e manda de novo o que estava em uso.
 func _fora_de_sincronia(d: Dictionary) -> bool:
 	if d.get("modo", "") != _modo or bool(d.get("ritmo", false)) != menu.exigir_ritmo \
-			or bool(d.get("oitava_livre", false)) != menu.oitava_livre:
+			or bool(d.get("oitava_livre", false)) != menu.oitava_livre \
+			or (d.get("dificuldade", "dificil") == "facil") != menu.facil:
 		return true
 	if _modo == "aprender" and d.get("alvo") != _alvo:
 		return true
@@ -289,6 +298,7 @@ func _ressincronizar() -> void:
 		Ponte.enviar("livre")
 	Ponte.enviar("ritmo", {"ativo": menu.exigir_ritmo})
 	Ponte.enviar("oitava", {"livre": menu.oitava_livre})
+	Ponte.enviar("dificuldade", {"nivel": "facil" if menu.facil else "dificil"})
 	if menu.usar_microfone:
 		Ponte.enviar("microfone")
 	hud.mensagem("Serviço Python reconectado", "info")
@@ -338,10 +348,10 @@ func _ao_divergencia(d: Dictionary) -> void:
 	hud.progresso(0)
 
 
-## "D6" -> "RÉ6"; sem oitava, só "RÉ" (a oitava que o serviço usa ali é a de referência, não a tocada).
+## "D6" -> "RÉ6"; sem oitava ou no fácil, só "RÉ" (ali a oitava é a de referência ou a do tom transposto).
 func _nome_da_nota(nome: String) -> String:
 	var pt: String = hud._solfejo(nome)
-	return pt if menu.oitava_livre else pt + nome.lstrip("ABCDEFG#")
+	return pt if menu.oitava_livre or menu.facil else pt + nome.lstrip("ABCDEFG#")
 
 
 func _celebrar(id: String, txt: String) -> void:

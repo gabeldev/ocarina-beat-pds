@@ -10,6 +10,7 @@ signal ouvir_de_novo
 signal menu_inicial
 signal ritmo(exigir: bool)
 signal oitava(livre: bool)
+signal dificuldade(facil: bool)
 
 const AMBAR := Color("E9A93A")
 const CREME := Color("F3E9D8")
@@ -18,6 +19,7 @@ const PAINEL := Color(0.10, 0.14, 0.21, 0.82)
 var usar_microfone := true  # false = demonstração (o serviço simula a canção)
 var exigir_ritmo := false  # espelha o estado do serviço
 var oitava_livre := false  # só a nota importa, não a oitava (assobio e outros instrumentos)
+var facil := false  # fácil: só o desenho da melodia (intervalos), em qualquer tom; difícil: as notas certas
 var tela := "inicio"
 var _cancoes: Array = []
 var _aprendidas: Array = []
@@ -83,8 +85,10 @@ func mostrar(qual: String) -> void:
 			_botao("Aprender uma canção", func(): mostrar("cancoes"))
 			_botao("Tocar livre", func(): _fechar(); livre.emit())
 			_botao(_texto_entrada(), _trocar_entrada)
+			_botao(_texto_dificuldade(), _trocar_dificuldade)
+			if not facil:  # no fácil o tom e a oitava já não importam
+				_botao(_texto_oitava(), _trocar_oitava)
 			_botao(_texto_ritmo(), _trocar_ritmo)
-			_botao(_texto_oitava(), _trocar_oitava)
 			_botao("Sair", func(): get_tree().quit())
 		"cancoes":
 			_titulo("Aprender", "Escolha uma canção")
@@ -98,8 +102,10 @@ func mostrar(qual: String) -> void:
 			_botao("Continuar", func(): _fechar(); continuar.emit())
 			_botao("Ouvir a canção de novo", func(): _fechar(); ouvir_de_novo.emit())
 			_botao("Trocar de canção", func(): mostrar("cancoes"))
+			_botao(_texto_dificuldade(), _trocar_dificuldade)
+			if not facil:
+				_botao(_texto_oitava(), _trocar_oitava)
 			_botao(_texto_ritmo(), _trocar_ritmo)
-			_botao(_texto_oitava(), _trocar_oitava)
 			_botao("Menu inicial", func(): mostrar("inicio"); menu_inicial.emit())
 	await get_tree().process_frame
 	var primeiro := _caixa.get_children().filter(func(n): return n is Button)
@@ -145,6 +151,24 @@ func definir_oitava(livre: bool) -> void:
 	oitava_livre = livre
 	if visible and tela in ["inicio", "pausa"]:
 		mostrar(tela)
+
+
+func definir_dificuldade(eh_facil: bool) -> void:
+	if eh_facil == facil:
+		return
+	facil = eh_facil
+	if visible and tela in ["inicio", "pausa"]:
+		mostrar(tela)
+
+
+func _texto_dificuldade() -> String:
+	return "Dificuldade: " + ("Fácil (a melodia em qualquer tom)" if facil else "Difícil (as notas certas)")
+
+
+func _trocar_dificuldade() -> void:
+	facil = not facil
+	dificuldade.emit(facil)
+	mostrar(tela)
 
 
 func _texto_oitava() -> String:
