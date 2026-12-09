@@ -267,7 +267,8 @@ def _pasta_do_executavel():
 def main(argv=None):
     jogo = _pasta_do_executavel()
     if jogo is not None:  # sem terminal: a saída vai para um log ao lado do serviço
-        sys.stdout = sys.stderr = open(jogo / "servidor" / "servidor.log", "w", encoding="utf-8", buffering=1)
+        log = Path(sys.executable).resolve().parent / "servidor.log"  # <jogo>/servidor/servidor.log
+        sys.stdout = sys.stderr = open(log, "w", encoding="utf-8", buffering=1)
     padrao = (jogo or Path(__file__).resolve().parents[2]) / "repertorio"
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--eventos", type=int, default=9000)

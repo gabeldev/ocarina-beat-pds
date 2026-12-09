@@ -28,7 +28,8 @@ def main(exe):
     enviar = lambda **m: envio.sendto(json.dumps(m).encode(), ("127.0.0.1", 9201))
     srv = subprocess.Popen([exe, "--repertorio", str(rep), "--eventos", "9200", "--comandos", "9201", "--mudo"])
     try:
-        fim, ok = time.time() + 90, False
+        inicio = time.time()
+        fim, ok = time.time() + 240, False  # a 1ª abertura no Windows pode ser lenta (antivírus)
         enviar(cmd="estado")
         while time.time() < fim and not ok:
             try:
@@ -38,13 +39,16 @@ def main(exe):
                 continue
             if m["tipo"] == "estado" and not m["ouvindo"]:
                 enviar(cmd="simular", id="teste")
-            print(m["tipo"], m.get("id", ""), flush=True)
+            print(f"{time.time() - inicio:6.1f}s", m["tipo"], m.get("id", ""), flush=True)
             ok = m["tipo"] == "reconhecida" and m["id"] == "teste"
         enviar(cmd="sair")
         srv.wait(15)
     finally:
         if srv.poll() is None:
             srv.kill()
+    log = Path(exe).resolve().parent / "servidor.log"
+    if log.exists():
+        print("--- servidor.log ---\n" + log.read_text(encoding="utf-8", errors="replace"))
     print("OK: canção reconhecida pelo serviço empacotado" if ok else "FALHOU")
     return 0 if ok else 1
 
