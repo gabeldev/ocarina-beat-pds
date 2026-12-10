@@ -4,6 +4,8 @@ Jogo musical com tema de ocarina em que o jogador toca canções curtas numa **f
 
 Tema: **Proposta 3 – Sistema de resposta a melodias**.
 
+**Jogar agora:** baixe o pacote do seu sistema (Windows ou Linux) na [versão 1.0](https://github.com/gabeldev/ocarina-beat-pds/releases/tag/v1.0), extraia e abra `OcarinaBeat.exe` (Windows) ou `OcarinaBeat.x86_64` (Linux). Não precisa instalar Python nem Godot; detalhes na [seção 9](#9-como-rodar).
+
 ## Sumário
 
 1. [Proposta](#1-proposta)
@@ -237,7 +239,7 @@ Máquina de estados: silêncio, ataque, nota ativa, liberação. A nota é confi
 
 ## 6. Validação
 
-Até agora há só testes com sinal sintético (experimento E01 e os testes automáticos em `tests/`); os testes com a flauta real começam agora. As metas abaixo são pontos de partida a negociar depois da linha de base.
+A validação usou 65 gravações reais da flauta (23,6 min: canções, notas, erros de propósito, silêncio, fala e ruído), sinais sintéticos e degradações controladas, em 12 experimentos (E01–E12), além de 158 testes automáticos em `tests/`. As metas abaixo foram definidas antes das medições; os resultados estão no artigo.
 
 **Dados:** notas sustentadas da flauta (5 notas × 5 repetições × 2 executantes), transições, notas repetidas, sequências corretas, erros controlados (nota trocada, ritmo errado, canção pela metade, canção de mesmo começo), silêncio, fala e ruído. Áudios originais preservados; sessões de ajuste separadas das de avaliação final.
 
@@ -269,6 +271,8 @@ Até agora há só testes com sinal sintético (experimento E01 e os testes auto
 | E08 | `e08_latencia.py` | Latência por etapa (captura, algoritmo, CPU, UDP, quadro) e total estimado. |
 | E09 | `e09_interrupcoes.py` | Pausas, microfone mudo e perda de blocos. |
 | E10 | `e10_filtros.py` | Sem filtro × IIR × FIR no mesmo áudio. |
+| E11 | `e11_oitava_livre.py` | Modo sem oitava: outras oitavas e timbres (assobio, corda dedilhada) e falsa aceitação. |
+| E12 | `e12_facil.py` | Dificuldades: fácil (outros tons, timbres e canto) e difícil (música inteira); falsa aceitação. |
 
 A acurácia de nota compara com a partitura, não com uma anotação do que foi realmente tocado: erros do executante contam como erros de detecção. Há um único executante humano; vídeos de flauta doce tocados pela caixa de som e regravados (`--executante youtube_<canal>`) entram como executantes adicionais.
 
@@ -311,22 +315,43 @@ A acurácia de nota compara com a partitura, não com uma anotação do que foi 
 
 ## 9. Como rodar
 
-Requisitos: Linux, Python 3.12, PortAudio (`libportaudio2`) e Godot 4.4 ou mais recente.
+### Jogar (pacote pronto)
+
+Baixe `OcarinaBeat-Windows.zip` ou `OcarinaBeat-Linux.zip` na [versão 1.0](https://github.com/gabeldev/ocarina-beat-pds/releases/tag/v1.0), extraia e abra `OcarinaBeat.exe` (Windows) ou `OcarinaBeat.x86_64` (Linux). O jogo abre sozinho o serviço de PDS (pasta `servidor/`) e o fecha ao sair; se o serviço parar de responder, o jogo o reinicia. O registro do serviço fica em `servidor/servidor.log`. No Windows, o SmartScreen pode avisar na primeira abertura (o executável não é assinado): "Mais informações" → "Executar assim mesmo".
+
+No menu: modo (aprender ou livre), microfone, dificuldade (**Fácil**: a melodia em qualquer tom, até cantando ou assobiando, basta o trecho que identifica a canção; **Difícil**: as notas certas da música inteira), ritmo obrigatório e, no difícil, oitava livre.
+
+### A partir do código
+
+Requisitos: Python 3.12, PortAudio (`libportaudio2` no Linux) e, para abrir o jogo pelo editor, Godot 4.7.
+
+**Repertório:** as melodias têm direitos autorais e não estão no repositório (`repertorio/` é local). Copie a pasta `repertorio/` de dentro do zip da versão 1.0 para a raiz do repositório. Quem tiver os MIDIs pode gerá-la com `experimentos/gerar_repertorio.py`.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest                       # testes automáticos
-.venv/bin/python experimentos/gerar_repertorio.py  # gera repertorio/*.json a partir dos MIDIs locais
+.venv/bin/python -m pytest -q        # testes automáticos
 ```
 
-**Jogo:** em um terminal, suba o serviço; depois abra a pasta `jogo/` no Godot e rode (F5).
+Sem o repertório e sem as gravações, os testes que dependem deles são pulados, com o motivo (120 passam). Com o repertório, 145 passam; com as gravações também (locais, ver abaixo), são 158.
+
+**Jogo pelo editor:** suba o serviço num terminal; depois abra a pasta `jogo/` no Godot e rode (F5).
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m ocarina_beat.servidor   # --mudo para não tocar sons
+PYTHONPATH=src .venv/bin/python -m ocarina_beat.servidor   # --mudo para não tocar sons; --facil para começar no fácil
 ```
 
 No menu, "Entrada: Demonstração (sem flauta)" faz o serviço simular a canção, para apresentar sem o instrumento.
+
+**Gerar os executáveis** (Godot, PyInstaller): `empacotar/construir.py`; o serviço do Windows é gerado pelo GitHub Actions (`.github/workflows/servidor-windows.yml`).
+
+**Experimentos** (E01–E12; tabelas no terminal, CSVs e figuras em `dados/resultados/`):
+
+```bash
+PYTHONPATH=src .venv/bin/python experimentos/rodar_todos.py   # --sinteticos para usar só sinais sintéticos
+```
+
+As gravações (`dados/brutos/`) ficam fora do Git, porque têm vozes e sons de pessoas; sem elas, os experimentos refazem só a parte sintética.
 
 **Gravar sessões rotuladas** (WAV + metadados em `dados/brutos/`, fora do Git):
 
@@ -335,7 +360,6 @@ PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --tipo cancao --alvo ep
 PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --tipo nota --alvo A5 --executante gabriel --segundos 8
 PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --tipo silencio --executante gabriel --condicao "ventilador ligado"
 PYTHONPATH=src .venv/bin/python -m ocarina_beat.gravador --listar
-PYTHONPATH=src .venv/bin/python experimentos/rodar_todos.py   # experimentos E02–E10 sobre as gravações
 ```
 
 **Terminal (sem Godot):**
@@ -353,6 +377,7 @@ PYTHONPATH=src .venv/bin/python -m ocarina_beat.cli livre --simular epona_song  
 | --- | --- |
 | `src/ocarina_beat/` | Captura, estimadores de f0, segmentador, reconhecedor, lógica do jogo, sons, serviço UDP e CLI. |
 | `tests/` | Testes automáticos (`pytest`). |
-| `experimentos/` | Experimentos E01–E10 (`comum.py` tem o pipeline e o alinhamento com a partitura), `rodar_todos.py` e gerador do repertório. |
+| `experimentos/` | Experimentos E01–E12 (`comum.py` tem o pipeline e o alinhamento com a partitura), `rodar_todos.py` e gerador do repertório. |
 | `jogo/` | Projeto Godot: cena, personagem, cenário, reações, HUD, menu e a ponte com o Python. |
+| `empacotar/` | Geração dos executáveis (Godot + serviço Python com PyInstaller) e teste de fumaça. |
 | `docs/` | Enunciado e ficha de proposta. |
