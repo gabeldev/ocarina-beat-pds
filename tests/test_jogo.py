@@ -187,6 +187,8 @@ from pathlib import Path  # noqa: E402
 from ocarina_beat.reconhecedor import carregar_repertorio  # noqa: E402
 
 REP = Path(__file__).parent.parent / "repertorio"
+# o repertório (melodias com direitos autorais) é local: sem ele, estes testes são pulados, não "passam vazios"
+precisa_rep = pytest.mark.skipif(not list(REP.glob("*.json")), reason="repertório local ausente")
 
 
 def _rodar(rep, modo, alvo, cancao, bpm):
@@ -280,6 +282,7 @@ def _rodar_x(rep, modo, alvo, x, oitava_livre):
     return ev + j.atualizar(p.notas, p.tempo)
 
 
+@precisa_rep
 @pytest.mark.parametrize("oitavas", [-1, 1])
 def test_sem_oitava_reconhece_em_outra_oitava(oitavas):
     # assobio uma oitava acima, ou instrumento grave uma oitava abaixo: com a oitava livre, vale
@@ -291,6 +294,7 @@ def test_sem_oitava_reconhece_em_outra_oitava(oitavas):
         assert "completa" in [e.tipo for e in ev] and "divergencia" not in [e.tipo for e in ev], c["id"]
 
 
+@precisa_rep
 def test_com_oitava_fixa_outra_oitava_nao_vale():
     rep = carregar_repertorio(REP)
     c = rep[0]
@@ -298,6 +302,7 @@ def test_com_oitava_fixa_outra_oitava_nao_vale():
     assert "reconhecida" not in [e.tipo for e in ev]
 
 
+@precisa_rep
 @pytest.mark.parametrize("oitava_livre", [False, True])
 def test_livre_mostra_a_nota_do_repertorio_dentro_da_tolerancia(oitava_livre):
     j = Jogo([CANCAO], "livre", oitava_livre=oitava_livre)
@@ -333,6 +338,7 @@ def _rodar_dificuldade(rep, modo, alvo, x, dificuldade):
     return ev + j.atualizar(p.notas, p.tempo)
 
 
+@precisa_rep
 @pytest.mark.parametrize("desloc", [-7, 5.45, 12])
 def test_facil_reconhece_em_qualquer_tom(desloc):
     # assobio ou outro instrumento num tom qualquer (até fora de Lá 440): só o desenho da melodia importa
@@ -344,6 +350,7 @@ def test_facil_reconhece_em_qualquer_tom(desloc):
         assert "completa" in tipos(ev) and "divergencia" not in tipos(ev), c["id"]
 
 
+@precisa_rep
 def test_dificil_outro_tom_nao_vale():
     rep = carregar_repertorio(REP)
     ev = _rodar_dificuldade(rep, "livre", None, _em_outro_tom(rep[0], 5), "dificil")
@@ -401,6 +408,7 @@ def _cantar(c, desloc, rng, bpm=90):
     return 0.3 * x / np.abs(x).max() + 0.003 * rng.standard_normal(len(x))
 
 
+@precisa_rep
 def test_facil_reconhece_cantando_com_voz_grave():
     # voz masculina (Ré4 a Lá3, ~130–300 Hz): no fácil o passa-faixa desce a 80 Hz e a busca se abre
     from ocarina_beat.instrumento import BANDA_FACIL
